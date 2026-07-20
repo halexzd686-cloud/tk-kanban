@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "fields": [
+    {"name": "product_name", "type": "string", "required": true, "aliases": ["product_name", "商品名称", "商品名", "名称", "name", "title", "product title"]},
+    {"name": "product_id", "type": "id", "required": false, "aliases": ["product_id", "商品ID", "商品id", "item_id", "item id", "id"]},
+    {"name": "image_url", "type": "url", "required": false, "aliases": ["image_url", "商品图片", "商品主图", "image", "image url", "picture"]},
+    {"name": "shop_name", "type": "string", "required": false, "aliases": ["shop_name", "店铺名称", "店铺名", "店铺", "shop", "store", "store name"]},
+    {"name": "price", "type": "number", "required": false, "aliases": ["price", "商品售价", "商品价格", "价格", "售价", "sale price", "product price"]},
+    {"name": "country", "type": "string", "required": false, "aliases": ["country", "国家/地区", "国家", "地区", "market", "region"]},
+    {"name": "category", "type": "string", "required": false, "aliases": ["category", "商品分类", "商品类目", "类目", "分类", "product category"]},
+    {"name": "commission_rate", "type": "percent", "required": false, "aliases": ["commission_rate", "佣金比例", "佣金率", "佣金", "commission", "commission rate"]},
+    {"name": "sales", "type": "number", "required": false, "aliases": ["sales", "销量", "月销量", "近30日销量", "sold", "units sold"]},
+    {"name": "sales_growth", "type": "percent_signed", "required": false, "aliases": ["sales_growth", "销量环比", "销量增长率", "销售增长", "sales growth", "growth rate"]},
+    {"name": "total_sales", "type": "number", "required": false, "aliases": ["total_sales", "总销量", "累计销量", "lifetime sales", "total sold"]},
+    {"name": "total_revenue", "type": "number", "required": false, "aliases": ["total_revenue", "总销售额", "累计销售额", "lifetime revenue", "total gmv"]},
+    {"name": "revenue", "type": "number", "required": false, "aliases": ["revenue", "销售额", "月销售额", "近30日销售额", "gmv", "monthly revenue"]},
+    {"name": "listed_at", "type": "datetime", "required": false, "aliases": ["listed_at", "预估商品上架时间", "上架时间", "listed time", "created at"]},
+    {"name": "shop_total_sales", "type": "number", "required": false, "aliases": ["shop_total_sales", "店铺总销量", "店铺销量", "shop sales", "store sales"]},
+    {"name": "fastmoss_url", "type": "url", "required": false, "aliases": ["fastmoss_url", "FastMoss 商品详情页", "FastMoss商品详情页", "fastmoss link"]},
+    {"name": "tiktok_url", "type": "url", "required": false, "aliases": ["tiktok_url", "TikTok 官网商品详情页", "TikTok商品详情页", "tiktok link"]},
+    {"name": "shop_url", "type": "url", "required": false, "aliases": ["shop_url", "FastMoss 店铺详情页", "店铺详情页", "shop link", "store link"]},
+    {"name": "status", "type": "string", "required": false, "aliases": ["status", "商品状态", "状态", "product status"]}
+  ]
+}

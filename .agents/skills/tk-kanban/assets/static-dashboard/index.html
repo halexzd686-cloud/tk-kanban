@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>TK Kanban · 跨境电商数据看板</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav class="route-band" aria-label="看板状态">
+    <span class="route-brand">TK KANBAN</span>
+    <span class="route-context">PRODUCT INTELLIGENCE / OFFLINE</span>
+    <span class="route-status"><i aria-hidden="true"></i>LOCAL DATA</span>
+  </nav>
+  <main class="shell">
+    <header class="hero">
+      <div class="hero-intro">
+        <p class="eyebrow">TK KANBAN / CROSS-BORDER OVERVIEW</p>
+        <h1>一张表，<br>看清商品流向。</h1>
+        <p class="hero-copy">把跨境商品导出表整理成可验证的销量、价格带、类目结构与行动线索。</p>
+        <a class="hero-jump" href="#catalog-title">浏览商品明细<span aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3v9m0 0 3.5-3.5M8 12 4.5 8.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
+      </div>
+      <div class="hero-meta">
+        <div class="hero-number"><span>样本销售额</span><strong id="hero-revenue">—</strong></div>
+        <div class="hero-number compact"><span>商品数</span><strong id="hero-products">—</strong></div>
+        <span id="quality-badge" class="badge">数据检查中</span>
+        <span id="generated-at" class="meta-line"></span>
+      </div>
+    </header>
+
+    <section id="quality-panel" class="notice" hidden></section>
+    <section id="app-error" class="error-state" role="alert" hidden>
+      <strong>看板数据无法载入</strong>
+      <span>请重新生成看板，或检查嵌入的数据是否完整。</span>
+    </section>
+
+    <section aria-labelledby="kpi-title">
+      <div class="section-heading">
+        <div><p class="section-kicker">MARKET PULSE</p><h2 id="kpi-title">核心盘面</h2></div>
+        <p>所有指标均来自当前数据集，不外推为全市场结论。</p>
+      </div>
+      <div id="kpi-grid" class="kpi-grid" aria-live="polite">
+        <div class="kpi skeleton"></div><div class="kpi skeleton"></div><div class="kpi skeleton"></div>
+        <div class="kpi skeleton"></div><div class="kpi skeleton"></div><div class="kpi skeleton"></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="insight-title">
+      <div class="section-heading">
+        <div><p class="section-kicker">AGENT BRIEF</p><h2 id="insight-title">经营洞察</h2></div>
+        <p>由执行本 Skill 的 Agent 基于结构化证据生成。</p>
+      </div>
+      <div id="insight-grid" class="insight-grid" aria-live="polite"></div>
+    </section>
+
+    <section aria-labelledby="chart-title">
+      <div class="section-heading">
+        <div><p class="section-kicker">DATA SHAPES</p><h2 id="chart-title">数据结构</h2></div>
+        <p>柱形图从零基线开始；扇形图仅展示主要类目，其余合并为“其他”。</p>
+      </div>
+      <div class="chart-grid" aria-label="市场结构图表">
+        <article class="panel">
+          <div class="panel-heading"><div><h3>类目销售额</h3><p>当前样本 · 按销售额从高到低</p></div></div>
+          <div id="category-chart" class="bar-chart"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><div><h3>类目销售额占比</h3><p>前四个类目与其他 · 当前样本</p></div></div>
+          <div id="category-pie" class="pie-layout"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><div><h3>价格带商品数量</h3><p>按商品价格分组 · 单位：个</p></div></div>
+          <div id="price-chart" class="column-chart"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><div><h3>销量环比分布</h3><p>按源数据中的销量环比区间分组 · 单位：个</p></div></div>
+          <div id="growth-chart" class="column-chart"></div>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="opportunity-title">
+      <div class="section-heading">
+        <div><p class="section-kicker">OPPORTUNITY RADAR</p><h2 id="opportunity-title">机会商品</h2></div>
+        <p>机会指数为数据集内相对排序，不是模型预测。</p>
+      </div>
+      <div id="opportunity-list" class="opportunity-grid"></div>
+    </section>
+
+    <section aria-labelledby="catalog-title">
+      <div class="section-heading catalog-heading">
+        <div><p class="section-kicker">PRODUCT EXPLORER</p><h2 id="catalog-title">商品明细</h2></div>
+        <button id="download-button" class="ghost-button" type="button">下载筛选结果</button>
+      </div>
+      <div class="toolbar">
+        <label><span>搜索</span><input id="search-input" type="search" placeholder="商品、店铺或类目"></label>
+        <label><span>类目</span><select id="category-select"><option value="">全部类目</option></select></label>
+        <label><span>排序</span><select id="sort-select">
+          <option value="opportunity_score:desc">机会指数从高到低</option>
+          <option value="sales:desc">销量从高到低</option>
+          <option value="revenue:desc">销售额从高到低</option>
+          <option value="price:asc">价格从低到高</option>
+          <option value="sales_growth:desc">增长率从高到低</option>
+        </select></label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>商品</th><th>类目</th><th>价格</th><th>销量</th><th>增长</th><th>销售额</th><th>佣金</th><th>机会指数</th><th>链接</th></tr></thead>
+          <tbody id="product-body"></tbody>
+        </table>
+      </div>
+      <p id="table-count" class="table-count"></p>
+    </section>
+
+    <footer>
+      <strong>TK KANBAN</strong>
+      <span>离线静态看板 · 不含外部模型调用</span>
+    </footer>
+  </main>
+  <script id="dashboard-data" type="application/json">__DASHBOARD_JSON__</script>
+  <script src="app.js"></script>
+</body>
+</html>

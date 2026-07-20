@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+*.egg
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store
+Desktop.ini
+
+# Generated dashboard output
+dashboard/
+output/
+*.dashboard/
+
+# Intermediate data files (generated)
+*-normalized.csv
+dashboard-model.json
+insights.json
+inspection-result.json
+normalization-report.json
+
+# Environment & secrets
+.env
+.env.*
+*.key
+*.token
+credentials.json
