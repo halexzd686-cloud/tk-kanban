@@ -8,18 +8,13 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <nav class="route-band" aria-label="看板状态">
-    <span class="route-brand">TK KANBAN</span>
-    <span class="route-context">PRODUCT INTELLIGENCE / OFFLINE</span>
-    <span class="route-status"><i aria-hidden="true"></i>LOCAL DATA</span>
-  </nav>
+  <div class="route-band" aria-hidden="true"><span>TK KANBAN · PRODUCT DATA · OFFLINE DASHBOARD</span></div>
   <main class="shell">
     <header class="hero">
-      <div class="hero-intro">
+      <div>
         <p class="eyebrow">TK KANBAN / CROSS-BORDER OVERVIEW</p>
         <h1>一张表，<br>看清商品流向。</h1>
         <p class="hero-copy">把跨境商品导出表整理成可验证的销量、价格带、类目结构与行动线索。</p>
-        <a class="hero-jump" href="#catalog-title">浏览商品明细<span aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 3v9m0 0 3.5-3.5M8 12 4.5 8.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
       </div>
       <div class="hero-meta">
         <div class="hero-number"><span>样本销售额</span><strong id="hero-revenue">—</strong></div>
@@ -30,20 +25,13 @@
     </header>
 
     <section id="quality-panel" class="notice" hidden></section>
-    <section id="app-error" class="error-state" role="alert" hidden>
-      <strong>看板数据无法载入</strong>
-      <span>请重新生成看板，或检查嵌入的数据是否完整。</span>
-    </section>
 
     <section aria-labelledby="kpi-title">
       <div class="section-heading">
         <div><p class="section-kicker">MARKET PULSE</p><h2 id="kpi-title">核心盘面</h2></div>
         <p>所有指标均来自当前数据集，不外推为全市场结论。</p>
       </div>
-      <div id="kpi-grid" class="kpi-grid" aria-live="polite">
-        <div class="kpi skeleton"></div><div class="kpi skeleton"></div><div class="kpi skeleton"></div>
-        <div class="kpi skeleton"></div><div class="kpi skeleton"></div><div class="kpi skeleton"></div>
-      </div>
+      <div id="kpi-grid" class="kpi-grid"></div>
     </section>
 
     <section aria-labelledby="insight-title">
@@ -51,7 +39,7 @@
         <div><p class="section-kicker">AGENT BRIEF</p><h2 id="insight-title">经营洞察</h2></div>
         <p>由执行本 Skill 的 Agent 基于结构化证据生成。</p>
       </div>
-      <div id="insight-grid" class="insight-grid" aria-live="polite"></div>
+      <div id="insight-grid" class="insight-grid"></div>
     </section>
 
     <section aria-labelledby="chart-title">

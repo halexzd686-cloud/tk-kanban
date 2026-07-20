@@ -1,21 +1,12 @@
 (() => {
   "use strict";
 
-  let model;
-  try {
-    model = JSON.parse(document.getElementById("dashboard-data").textContent);
-  } catch (error) {
-    const panel = document.getElementById("app-error");
-    panel.hidden = false;
-    document.querySelectorAll("main > section:not(#app-error)").forEach(section => { section.hidden = true; });
-    console.error("TK Kanban data could not be parsed.", error);
-    return;
-  }
+  const model = JSON.parse(document.getElementById("dashboard-data").textContent);
   const products = Array.isArray(model.products) ? model.products : [];
   const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
   const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
-  const PIE_COLORS = ["#0d5a50", "#3a8277", "#70a69d", "#a7c9c1", "#d4e5e0"];
+  const PIE_COLORS = ["#6f7854", "#929a79", "#b1b79f", "#93877a", "#c6c9bf"];
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   const el = (tag, className, content) => {
@@ -62,10 +53,8 @@
       ["覆盖店铺", fmt(k.shop_count)],
     ];
     const root = document.getElementById("kpi-grid");
-    root.replaceChildren();
-    items.forEach(([label, value], index) => {
+    items.forEach(([label, value]) => {
       const card = el("article", "kpi");
-      card.style.setProperty("--i", String(index));
       card.append(el("span", "", label), el("strong", "", value));
       root.append(card);
     });
@@ -89,15 +78,13 @@
   function renderInsights() {
     const insights = model.insights || {};
     const root = document.getElementById("insight-grid");
-    const cards = [
+    root.append(
       insightCard("执行摘要", insights.executive_summary || "暂无 Agent 洞察。", "summary"),
       insightCard("机会信号", insights.opportunities),
       insightCard("风险提示", insights.risks, "risk"),
       insightCard("建议动作", insights.recommended_actions),
       insightCard("数据边界", insights.limitations)
-    ];
-    cards.forEach((card, index) => card.style.setProperty("--i", String(index)));
-    root.append(...cards);
+    );
   }
 
   function renderBars(rootId, rows, labelKey, valueKey, formatter) {
@@ -108,13 +95,12 @@
       return;
     }
     const max = Math.max(...usable.map(row => Number(row[valueKey])), 1);
-    usable.forEach((row, index) => {
+    usable.forEach(row => {
       const line = el("div", "bar-row");
       const label = el("div", "bar-label", text(row[labelKey]));
       label.title = text(row[labelKey]);
       const track = el("div", "bar-track");
       const fill = el("div", "bar-fill");
-      fill.style.setProperty("--i", String(index));
       fill.style.width = `${Math.max(1, Number(row[valueKey]) / max * 100)}%`;
       track.append(fill);
       line.append(label, track, el("div", "bar-value", formatter(row[valueKey])));
@@ -182,7 +168,7 @@
         const path = svgEl("path");
         path.setAttribute("d", donutPath(110, 110, 88, 54, angle, angle + sweep));
         path.setAttribute("fill", PIE_COLORS[index]);
-        path.setAttribute("stroke", "#fbfcf9");
+        path.setAttribute("stroke", "#f8f8f4");
         path.setAttribute("stroke-width", "2");
         svg.append(path);
       }
@@ -231,11 +217,10 @@
     const max = Math.max(...usable.map(row => Number(row.value)), 1);
     const plot = el("div", "column-plot");
     plot.style.setProperty("--column-count", String(usable.length));
-    usable.forEach((row, index) => {
+    usable.forEach(row => {
       const item = el("div", `column-item ${row.kind === "negative" ? "is-negative" : ""}`.trim());
       const barWrap = el("div", "column-bar-wrap");
       const bar = el("div", "column-bar");
-      bar.style.setProperty("--i", String(index));
       bar.style.height = `${Math.max(1, Number(row.value) / max * 100)}%`;
       barWrap.append(bar);
       item.append(el("div", "column-value", options.formatter ? options.formatter(row.value) : fmt(row.value)), barWrap, el("div", "column-label", row.label));
@@ -263,7 +248,6 @@
     }
     items.forEach((product, index) => {
       const card = el("article", "opportunity-card");
-      card.style.setProperty("--i", String(index));
       const rank = el("div", "rank");
       rank.append(el("span", "", `#${String(index + 1).padStart(2, "0")}`), el("strong", "score", fmt(product.opportunity_score)));
       card.append(rank, el("h3", "", text(product.product_name)), el("p", "", `${text(product.category)} · ${text(product.shop_name)}`));

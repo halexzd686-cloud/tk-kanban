@@ -25,6 +25,7 @@ Desktop.ini
 dashboard/
 output/
 *.dashboard/
+.tmp-dashboard/
 
 # Intermediate data files (generated)
 *-normalized.csv
