@@ -40,6 +40,20 @@ def main() -> None:
     for reference in ("app.js", "styles.css"):
         if reference not in html:
             errors.append(f"index.html does not reference {reference}")
+    # --- DOM contract validation: every JS element reference must exist in HTML ---
+    js_id_refs = set()
+    for m in re.finditer(r'\bgetElementById\s*\(\s*["\']([^"\']+)["\']', js):
+        js_id_refs.add(m.group(1))
+    for m in re.finditer(r'\bquerySelector(?:All)?\s*\(\s*["\']#([A-Za-z_][\w-]*)["\']', js):
+        js_id_refs.add(m.group(1))
+    for m in re.finditer(r'\bclosest\s*\(\s*["\']#([A-Za-z_][\w-]*)["\']', js):
+        js_id_refs.add(m.group(1))
+
+    for element_id in sorted(js_id_refs):
+        if f'id="{element_id}"' not in html:
+            errors.append(f"JS references #{element_id} but it does not exist in index.html")
+
+    # Required chart containers (must be present even if not explicitly queried by id)
     for element_id in ("category-chart", "category-pie", "price-chart", "growth-chart"):
         if f'id="{element_id}"' not in html:
             errors.append(f"Missing chart container #{element_id}")
