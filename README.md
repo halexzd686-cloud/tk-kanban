@@ -1,6 +1,6 @@
 # TK Kanban
 
-> 跨境电商产品数据看板 — 一个 Claude Code 技能，将 CSV/XLSX 导出转化为可离线分享的静态 HTML 仪表盘。
+> 跨境电商产品数据看板 — 一个开放的 Agent Skill，将 CSV/XLSX 导出转化为可离线分享的静态 HTML 仪表盘。
 
 ## 快速安装
 
@@ -8,7 +8,7 @@
 npx skills add halexzd686-cloud/tk-kanban
 ```
 
-安装后，在你的 Claude Code 对话中直接说：
+安装后，在 Claude Code、Codex 或其他兼容 Agent 的对话中直接说：
 
 > "帮我把这个 TikTok Shop 导出做成看板"
 
@@ -70,7 +70,7 @@ validate_dashboard.py → 完整性校验
 ## 依赖
 
 - Python 3.10+
-- Claude Code（运行时环境）
+- 支持 Agent Skills 的运行时环境
 
 无需额外安装 Python 包 — 脚本仅使用标准库。
 
@@ -78,25 +78,35 @@ validate_dashboard.py → 完整性校验
 
 ```text
 tk-kanban/
-├── SKILL.md                         # Skill 定义与完整工作流
-├── scripts/
-│   ├── _shared.py                   # 共享工具函数
-│   ├── inspect_source.py            # 源文件检测与列映射
-│   ├── normalize_products.py        # 数据规范化
-│   ├── build_dashboard_metrics.py   # 指标计算
-│   ├── render_dashboard.py          # 看板渲染
-│   └── validate_dashboard.py        # 输出校验
-├── references/
-│   ├── dashboard-contract.md        # 看板数据契约
-│   ├── analysis-guidelines.md       # 分析指南
-│   ├── opportunity-score.md         # 机会指数算法说明
-│   ├── fastmoss-format.md           # FastMoss 格式参考
-│   └── historical-comparison.md     # 历史对比指南
-└── assets/
-    └── static-dashboard/            # 看板前端模板
-        ├── index.html
-        ├── app.js
-        └── styles.css
+├── skills/
+│   └── tk-kanban/                   # 唯一 Skill 来源
+│       ├── SKILL.md                 # Skill 定义与完整工作流
+│       ├── agents/openai.yaml       # 可选界面元数据
+│       ├── scripts/
+│       │   ├── _shared.py           # 共享工具函数
+│       │   ├── inspect_source.py    # 源文件检测与列映射
+│       │   ├── normalize_products.py
+│       │   ├── build_dashboard_metrics.py
+│       │   ├── render_dashboard.py
+│       │   └── validate_dashboard.py
+│       ├── references/
+│       └── assets/
+│           └── static-dashboard/
+│               ├── index.html
+│               ├── app.js
+│               └── styles.css
+└── tests/                            # 仓库结构、管线与前端行为回归测试
+```
+
+`.agents/` 与 `.claude/` 是安装工具面向不同 Agent 创建的目标目录，不作为本仓库的源代码目录。
+
+## 测试
+
+测试只使用 Python 和 Node.js 标准库：
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+node --test tests/test_dashboard_runtime.mjs
 ```
 
 ## 安全规则
