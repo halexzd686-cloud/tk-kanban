@@ -15,7 +15,7 @@ Generate a complete cross-border e-commerce dashboard. Treat table adaptation as
 4. Run `scripts/build_dashboard_metrics.py` to create `dashboard-model.json`.
 5. Read `dashboard-model.json`, then write a concise `insights.json` that follows `references/dashboard-contract.md` and `references/analysis-guidelines.md`.
 6. Run `scripts/render_dashboard.py` with the model and insights. Always render the bundled static HTML template unless the user explicitly requests another output format.
-7. Run `scripts/validate_dashboard.py`. Fix all failures before presenting the dashboard.
+7. Run `scripts/validate_dashboard.py`. If validation fails, repair the bundled template or scripts and re-render the dashboard.
 8. Return a link to the generated `index.html` and summarize the strongest evidence, data limitations, and files created.
 
 ## Command pattern
@@ -55,6 +55,7 @@ Never call DeepSeek, OpenAI, or another model API from bundled scripts. The exec
 ## Safety and quality rules
 
 - Never overwrite a source spreadsheet.
+- Never patch generated dashboard files (`index.html`, `app.js`, or `styles.css`) to make validation pass. Fix the bundled source template and re-render. If the installed skill is not writable, stop and report the package defect.
 - Preserve product IDs as strings; never convert them through floating point.
 - Do not invent missing metrics, causal explanations, market-wide claims, or historical trends.
 - Label deterministic ranking as `机会指数`, not `AI评分`.

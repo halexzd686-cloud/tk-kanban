@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CANONICAL_SKILL = REPO_ROOT / "skills" / "tk-kanban"
+LEGACY_SKILL = REPO_ROOT / ".agents" / "skills" / "tk-kanban"
+
+
+def active_skill() -> Path:
+    if CANONICAL_SKILL.is_dir():
+        return CANONICAL_SKILL
+    return LEGACY_SKILL
+
+
+class SkillRepositoryTests(unittest.TestCase):
+    def test_skill_has_one_canonical_source(self) -> None:
+        self.assertTrue(
+            (CANONICAL_SKILL / "SKILL.md").is_file(),
+            "The canonical skill must live at skills/tk-kanban.",
+        )
+        tracked = subprocess.run(
+            [
+                "git",
+                "ls-files",
+                ".agents/skills/tk-kanban/**",
+                ".claude/skills/tk-kanban/**",
+            ],
+            cwd=REPO_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.assertEqual(
+            tracked,
+            "",
+            "Legacy .agents/.claude skill payloads must not remain tracked.",
+        )
+
+    def test_installation_directories_are_ignored(self) -> None:
+        rules = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("/.agents/", rules)
+        self.assertIn("/.claude/", rules)
+
+    def test_skill_forbids_patching_generated_dashboard_files(self) -> None:
+        skill_text = (active_skill() / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "Never patch generated dashboard files",
+            skill_text,
+            "The workflow must repair templates and re-render instead of patching output files.",
+        )
+
+    def test_skill_frontmatter_is_valid(self) -> None:
+        skill = active_skill()
+        lines = (skill / "SKILL.md").read_text(encoding="utf-8").splitlines()
+        self.assertGreaterEqual(len(lines), 4)
+        self.assertEqual(lines[0], "---")
+        closing = lines.index("---", 1)
+        fields = {}
+        for line in lines[1:closing]:
+            key, separator, value = line.partition(":")
+            self.assertEqual(separator, ":", f"Invalid frontmatter line: {line}")
+            fields[key.strip()] = value.strip()
+        self.assertEqual(set(fields), {"name", "description"})
+        self.assertEqual(fields["name"], skill.name)
+        self.assertRegex(fields["name"], re.compile(r"^[a-z0-9-]{1,64}$"))
+        self.assertTrue(fields["description"])
+
+
+class DashboardPipelineTests(unittest.TestCase):
+    def test_render_and_validate_smoke_dashboard(self) -> None:
+        skill = active_skill()
+        scripts = skill / "scripts"
+        model = {
+            "kpis": {
+                "product_count": 1,
+                "total_sales": 12,
+                "total_revenue": 120,
+                "median_price": 10,
+                "average_commission": 15,
+                "shop_count": 1,
+            },
+            "data_quality": {"status": "ready", "warnings": []},
+            "products": [
+                {
+                    "product_name": "Smoke Product",
+                    "product_id": "0001",
+                    "shop_name": "Smoke Shop",
+                    "category": "Smoke",
+                    "price": 10,
+                    "sales": 12,
+                    "sales_growth": 25,
+                    "revenue": 120,
+                    "commission_rate": 15,
+                    "opportunity_score": 80,
+                    "fastmoss_url": "",
+                    "tiktok_url": "",
+                }
+            ],
+            "category_summary": [{"name": "Smoke", "revenue": 120}],
+            "price_distribution": [{"label": "$0-$20", "product_count": 1}],
+            "top_opportunities": [
+                {
+                    "product_name": "Smoke Product",
+                    "shop_name": "Smoke Shop",
+                    "category": "Smoke",
+                    "sales": 12,
+                    "sales_growth": 25,
+                    "revenue": 120,
+                    "opportunity_score": 80,
+                }
+            ],
+        }
+        insights = {
+            "executive_summary": "Smoke summary.",
+            "opportunities": ["Opportunity one.", "Opportunity two."],
+            "risks": ["Risk one.", "Risk two."],
+            "recommended_actions": ["Action one.", "Action two."],
+            "limitations": ["Limitation one.", "Limitation two."],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            model_path = root / "dashboard-model.json"
+            insights_path = root / "insights.json"
+            output_dir = root / "dashboard"
+            model_path.write_text(json.dumps(model), encoding="utf-8")
+            insights_path.write_text(json.dumps(insights), encoding="utf-8")
+
+            render = subprocess.run(
+                [
+                    sys.executable,
+                    str(scripts / "render_dashboard.py"),
+                    "--model",
+                    str(model_path),
+                    "--insights",
+                    str(insights_path),
+                    "--output-dir",
+                    str(output_dir),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(render.returncode, 0, render.stdout + render.stderr)
+
+            validate = subprocess.run(
+                [
+                    sys.executable,
+                    str(scripts / "validate_dashboard.py"),
+                    str(output_dir),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
+            result = json.loads(validate.stdout)
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual(result["product_count"], 1)
+            self.assertEqual(
+                {path.name for path in output_dir.iterdir()},
+                {"index.html", "app.js", "styles.css"},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

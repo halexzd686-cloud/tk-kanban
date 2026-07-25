@@ -16,6 +16,10 @@ venv/
 *.swo
 *~
 
+# Agent skill installation targets
+/.agents/
+/.claude/
+
 # OS
 Thumbs.db
 .DS_Store
