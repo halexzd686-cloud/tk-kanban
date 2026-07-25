@@ -24,6 +24,8 @@ Desktop.ini
 # Generated dashboard output
 dashboard/
 output/
+designs/
+reports/
 *.dashboard/
 .tmp-dashboard/
 
