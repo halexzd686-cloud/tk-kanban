@@ -8,6 +8,41 @@ from pathlib import Path
 from _shared import emit
 
 
+REQUIRED_DOM_IDS = (
+    "dashboard-data",
+    "hero-revenue",
+    "hero-products",
+    "quality-badge",
+    "generated-at",
+    "quality-panel",
+    "top-status",
+    "kpi-grid",
+    "executive-summary",
+    "brief-side",
+    "limitations",
+    "category-chart",
+    "category-pie",
+    "price-chart",
+    "growth-chart",
+    "opportunity-focus",
+    "opportunity-list",
+    "search-input",
+    "category-select",
+    "sort-select",
+    "page-size",
+    "product-body",
+    "result-count",
+    "table-summary",
+    "page-label",
+    "prev-page",
+    "next-page",
+    "download-top",
+    "download-table",
+    "fields-button",
+    "field-menu",
+)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Validate a generated tk-kanban dashboard.")
     parser.add_argument("dashboard", help="Generated dashboard directory")
@@ -53,10 +88,10 @@ def main() -> None:
         if f'id="{element_id}"' not in html:
             errors.append(f"JS references #{element_id} but it does not exist in index.html")
 
-    # Required chart containers (must be present even if not explicitly queried by id)
-    for element_id in ("category-chart", "category-pie", "price-chart", "growth-chart"):
+    # Template contract, including IDs reached through dynamic JS lookups.
+    for element_id in REQUIRED_DOM_IDS:
         if f'id="{element_id}"' not in html:
-            errors.append(f"Missing chart container #{element_id}")
+            errors.append(f"Missing required dashboard element #{element_id}")
 
     match = re.search(r'<script id="dashboard-data" type="application/json">(.*?)</script>', html, flags=re.S)
     model = None

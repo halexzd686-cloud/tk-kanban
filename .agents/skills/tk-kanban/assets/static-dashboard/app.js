@@ -5,9 +5,18 @@
   const products = Array.isArray(model.products) ? model.products : [];
   const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
   const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-  const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
-  const PIE_COLORS = ["#6f7854", "#929a79", "#b1b79f", "#93877a", "#c6c9bf"];
+  const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
   const SVG_NS = "http://www.w3.org/2000/svg";
+  const PIE_COLORS = ["#0d574e", "#166f63", "#6d9f96", "#9dc1b9", "#d1e2dd"];
+  const state = { page: 1, pageSize: 50, quick: "all", selectedOpportunity: 0, columns: { shop: true, revenue: true, commission: true, links: true } };
+
+  const elements = {
+    body: document.getElementById("product-body"), search: document.getElementById("search-input"), category: document.getElementById("category-select"),
+    sort: document.getElementById("sort-select"), pageSize: document.getElementById("page-size"), resultCount: document.getElementById("result-count"),
+    tableSummary: document.getElementById("table-summary"), pageLabel: document.getElementById("page-label"), prev: document.getElementById("prev-page"),
+    next: document.getElementById("next-page"), fieldMenu: document.getElementById("field-menu"), fieldsButton: document.getElementById("fields-button"),
+    toast: document.getElementById("toast"), opportunityFocus: document.getElementById("opportunity-focus"), opportunityList: document.getElementById("opportunity-list")
+  };
 
   const el = (tag, className, content) => {
     const node = document.createElement(tag);
@@ -23,17 +32,27 @@
   const text = value => value === null || value === undefined || value === "" ? "—" : String(value);
   const safeUrl = value => /^https?:\/\//i.test(String(value || "")) ? String(value) : "";
 
+  function showToast(message) {
+    elements.toast.textContent = message;
+    elements.toast.classList.add("show");
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => elements.toast.classList.remove("show"), 2400);
+  }
+
   function renderHeader() {
     const quality = model.data_quality || {};
     const kpis = model.kpis || {};
     document.getElementById("hero-revenue").textContent = money(kpis.total_revenue);
     document.getElementById("hero-products").textContent = fmt(kpis.product_count);
-    const badge = document.getElementById("quality-badge");
     const ready = quality.status === "ready";
-    badge.textContent = ready ? "数据可用" : "数据需注意";
-    if (!ready) badge.classList.add("warning");
+    const badge = document.getElementById("quality-badge");
+    badge.textContent = ready ? "可用" : "需注意";
+    badge.classList.add(ready ? "quality-ready" : "quality-warning");
+    const topStatus = document.getElementById("top-status");
+    topStatus.lastElementChild.textContent = `${fmt(kpis.product_count)} 条数据${ready ? "可用" : "需注意"}`;
+    if (!ready) topStatus.classList.add("warning");
     const stamp = model.rendered_at || model.generated_at || "";
-    document.getElementById("generated-at").textContent = stamp ? `生成时间 · ${new Date(stamp).toLocaleString("zh-CN")}` : "";
+    document.getElementById("generated-at").textContent = stamp ? `生成时间 · ${new Date(stamp).toLocaleString("zh-CN")} · 本地离线看板` : "本地离线看板";
     const warnings = Array.isArray(quality.warnings) ? quality.warnings : [];
     if (warnings.length) {
       const panel = document.getElementById("quality-panel");
@@ -45,65 +64,65 @@
   function renderKpis() {
     const k = model.kpis || {};
     const items = [
-      ["商品总数", fmt(k.product_count)],
-      ["当前销量", fmt(k.total_sales)],
-      ["当前销售额", money(k.total_revenue)],
-      ["中位价格", finite(k.median_price) ? money(k.median_price) : "—"],
-      ["平均佣金", finite(k.average_commission) ? `${fmt(k.average_commission)}%` : "—"],
-      ["覆盖店铺", fmt(k.shop_count)],
+      { label: "当前销量", value: fmt(k.total_sales), context: "当前样本汇总", main: true },
+      { label: "销售额", value: money(k.total_revenue), context: "不含市场外推", main: true },
+      { label: "商品总数", value: fmt(k.product_count), context: "完整数据集" },
+      { label: "中位价格", value: money(k.median_price), context: "当前样本价格中位数" },
+      { label: "平均佣金", value: finite(k.average_commission) ? `${fmt(k.average_commission)}%` : "—", context: "按可用佣金字段计算" },
+      { label: "覆盖店铺", value: fmt(k.shop_count), context: "去重店铺数量" }
     ];
     const root = document.getElementById("kpi-grid");
-    items.forEach(([label, value]) => {
-      const card = el("article", "kpi");
-      card.append(el("span", "", label), el("strong", "", value));
+    root.replaceChildren();
+    items.forEach(item => {
+      const card = el("article", `metric${item.main ? " main" : ""}`);
+      card.append(el("div", "metric-label", item.label), el("div", "metric-value", item.value), el("div", "metric-context", item.context));
       root.append(card);
     });
   }
 
-  function insightCard(title, items, kind = "") {
-    const card = el("article", `insight-card ${kind}`.trim());
-    card.append(el("h3", "", title));
-    if (typeof items === "string") {
-      card.append(el("p", "", items || "暂无 Agent 洞察。"));
-    } else if (Array.isArray(items) && items.length) {
-      const list = el("ul");
-      items.forEach(item => list.append(el("li", "", item)));
-      card.append(list);
-    } else {
-      card.append(el("p", "", "当前没有可验证的结论。"));
-    }
-    return card;
+  function firstInsight(value, fallback) {
+    return Array.isArray(value) && value.length ? value[0] : fallback;
   }
 
   function renderInsights() {
     const insights = model.insights || {};
-    const root = document.getElementById("insight-grid");
-    root.append(
-      insightCard("执行摘要", insights.executive_summary || "暂无 Agent 洞察。", "summary"),
-      insightCard("机会信号", insights.opportunities),
-      insightCard("风险提示", insights.risks, "risk"),
-      insightCard("建议动作", insights.recommended_actions),
-      insightCard("数据边界", insights.limitations)
-    );
+    document.getElementById("executive-summary").textContent = insights.executive_summary || "当前没有可验证的经营结论。";
+    const groups = [
+      ["机会信号", firstInsight(insights.opportunities, "当前没有明确的机会信号。")],
+      ["风险提示", firstInsight(insights.risks, "当前没有明确的风险提示。")],
+      ["建议动作", firstInsight(insights.recommended_actions, "建议先复核数据完整性，再决定下一步动作。")]
+    ];
+    const side = document.getElementById("brief-side");
+    side.replaceChildren();
+    groups.forEach(([title, content]) => {
+      const item = el("article", "brief-item");
+      const head = el("div", "brief-item-head");
+      head.append(el("span", "brief-marker"), el("span", "", title));
+      item.append(head, el("p", "", content));
+      side.append(item);
+    });
+    if (Array.isArray(insights.limitations) && insights.limitations.length) {
+      const limitations = document.getElementById("limitations");
+      limitations.hidden = false;
+      limitations.textContent = `数据边界：${insights.limitations.join("；")}`;
+    }
   }
 
   function renderBars(rootId, rows, labelKey, valueKey, formatter) {
     const root = document.getElementById(rootId);
-    const usable = (rows || []).filter(row => finite(row[valueKey])).slice(0, 8);
-    if (!usable.length) {
-      root.append(el("div", "empty-state", "当前数据不足以生成此图。"));
-      return;
-    }
+    root.replaceChildren();
+    const usable = (rows || []).filter(row => finite(row[valueKey])).sort((a, b) => Number(b[valueKey]) - Number(a[valueKey])).slice(0, 6);
+    if (!usable.length) { root.append(el("div", "empty-state", "当前数据不足以生成此图。")); return; }
     const max = Math.max(...usable.map(row => Number(row[valueKey])), 1);
     usable.forEach(row => {
       const line = el("div", "bar-row");
-      const label = el("div", "bar-label", text(row[labelKey]));
+      const label = el("span", "bar-label", text(row[labelKey]));
       label.title = text(row[labelKey]);
-      const track = el("div", "bar-track");
-      const fill = el("div", "bar-fill");
+      const track = el("span", "bar-track");
+      const fill = el("span", "bar-fill");
       fill.style.width = `${Math.max(1, Number(row[valueKey]) / max * 100)}%`;
       track.append(fill);
-      line.append(label, track, el("div", "bar-value", formatter(row[valueKey])));
+      line.append(label, track, el("span", "bar-value", formatter(row[valueKey])));
       root.append(line);
     });
   }
@@ -119,19 +138,11 @@
     const innerEnd = polar(cx, cy, innerRadius, endAngle);
     const innerStart = polar(cx, cy, innerRadius, startAngle);
     const largeArc = endAngle - startAngle > 180 ? 1 : 0;
-    return [
-      `M ${outerStart.x} ${outerStart.y}`,
-      `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${outerEnd.x} ${outerEnd.y}`,
-      `L ${innerEnd.x} ${innerEnd.y}`,
-      `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${innerStart.x} ${innerStart.y}`,
-      "Z",
-    ].join(" ");
+    return [`M ${outerStart.x} ${outerStart.y}`, `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${outerEnd.x} ${outerEnd.y}`, `L ${innerEnd.x} ${innerEnd.y}`, `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${innerStart.x} ${innerStart.y}`, "Z"].join(" ");
   }
 
   function pieRows(rows) {
-    const sorted = (rows || [])
-      .filter(row => finite(row.revenue) && Number(row.revenue) > 0)
-      .sort((a, b) => Number(b.revenue) - Number(a.revenue));
+    const sorted = (rows || []).filter(row => finite(row.revenue) && Number(row.revenue) > 0).sort((a, b) => Number(b.revenue) - Number(a.revenue));
     if (sorted.length <= 5) return sorted.map(row => ({ name: text(row.name), value: Number(row.revenue) }));
     const top = sorted.slice(0, 4).map(row => ({ name: text(row.name), value: Number(row.revenue) }));
     top.push({ name: "其他", value: sorted.slice(4).reduce((sum, row) => sum + Number(row.revenue), 0) });
@@ -140,189 +151,151 @@
 
   function renderPie(rootId, rows) {
     const root = document.getElementById(rootId);
+    root.replaceChildren();
     const data = pieRows(rows);
     const total = data.reduce((sum, row) => sum + row.value, 0);
-    if (!data.length || total <= 0) {
-      root.append(el("div", "empty-state", "当前数据不足以生成此图。"));
-      return;
-    }
-
+    if (!data.length || total <= 0) { root.append(el("div", "empty-state", "当前数据不足以生成此图。")); return; }
     const svg = svgEl("svg");
-    svg.setAttribute("viewBox", "0 0 220 220");
-    svg.setAttribute("class", "pie-svg");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "各类目销售额占比扇形图");
+    svg.setAttribute("viewBox", "0 0 220 220"); svg.setAttribute("class", "donut-svg"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "各类目销售额占比环形图");
     let angle = 0;
     data.forEach((row, index) => {
       const sweep = row.value / total * 360;
       if (data.length === 1) {
         const circle = svgEl("circle");
-        circle.setAttribute("cx", "110");
-        circle.setAttribute("cy", "110");
-        circle.setAttribute("r", "72");
-        circle.setAttribute("fill", "none");
-        circle.setAttribute("stroke", PIE_COLORS[index]);
-        circle.setAttribute("stroke-width", "34");
+        [["cx", "110"], ["cy", "110"], ["r", "78"], ["fill", "none"], ["stroke", PIE_COLORS[index]], ["stroke-width", "38"]].forEach(([name, value]) => circle.setAttribute(name, value));
         svg.append(circle);
       } else {
         const path = svgEl("path");
-        path.setAttribute("d", donutPath(110, 110, 88, 54, angle, angle + sweep));
-        path.setAttribute("fill", PIE_COLORS[index]);
-        path.setAttribute("stroke", "#f8f8f4");
-        path.setAttribute("stroke-width", "2");
-        svg.append(path);
+        path.setAttribute("d", donutPath(110, 110, 96, 58, angle, angle + sweep)); path.setAttribute("fill", PIE_COLORS[index]); path.setAttribute("stroke", "#fbfcf8"); path.setAttribute("stroke-width", "1"); svg.append(path);
       }
       angle += sweep;
     });
-    const totalText = svgEl("text");
-    totalText.setAttribute("x", "110");
-    totalText.setAttribute("y", "108");
-    totalText.setAttribute("class", "pie-center-total");
-    totalText.textContent = compactCurrency.format(total);
-    const totalLabel = svgEl("text");
-    totalLabel.setAttribute("x", "110");
-    totalLabel.setAttribute("y", "126");
-    totalLabel.setAttribute("class", "pie-center-label");
-    totalLabel.textContent = "销售额合计";
-    svg.append(totalText, totalLabel);
-
-    const legend = el("div", "pie-legend");
+    const totalText = svgEl("text"); totalText.setAttribute("x", "110"); totalText.setAttribute("y", "108"); totalText.setAttribute("class", "donut-total"); totalText.textContent = compactCurrency.format(total);
+    const totalLabel = svgEl("text"); totalLabel.setAttribute("x", "110"); totalLabel.setAttribute("y", "128"); totalLabel.setAttribute("class", "donut-label"); totalLabel.textContent = "销售额合计"; svg.append(totalText, totalLabel);
+    const legend = el("div", "legend");
     data.forEach((row, index) => {
-      const line = el("div", "pie-legend-row");
-      const swatch = el("span", "pie-swatch");
-      swatch.style.backgroundColor = PIE_COLORS[index];
-      const share = `${number.format(row.value / total * 100)}%`;
-      line.append(swatch, el("span", "pie-name", row.name), el("span", "pie-value", share));
-      legend.append(line);
+      const line = el("div", "legend-row");
+      const dot = el("span", "legend-dot"); dot.style.backgroundColor = PIE_COLORS[index];
+      line.append(dot, el("span", "legend-name", row.name), el("strong", "legend-value", `${number.format(row.value / total * 100)}%`)); legend.append(line);
     });
     root.append(svg, legend);
   }
 
-  function categoryRevenueRows() {
-    const grouped = new Map();
-    products.forEach(product => {
-      const name = text(product.category || "未分类");
-      grouped.set(name, (grouped.get(name) || 0) + (Number(product.revenue) || 0));
-    });
-    return [...grouped.entries()].map(([name, revenue]) => ({ name, revenue }));
-  }
-
-  function renderColumns(rootId, rows, options = {}) {
+  function renderColumns(rootId, rows) {
     const root = document.getElementById(rootId);
+    root.replaceChildren();
     const usable = (rows || []).filter(row => finite(row.value));
-    if (!usable.length) {
-      root.append(el("div", "empty-state", "当前数据不足以生成此图。"));
-      return;
-    }
+    if (!usable.length) { root.append(el("div", "empty-state", "当前数据不足以生成此图。")); return; }
     const max = Math.max(...usable.map(row => Number(row.value)), 1);
-    const plot = el("div", "column-plot");
-    plot.style.setProperty("--column-count", String(usable.length));
+    const plot = el("div", "column-plot"); plot.style.setProperty("--column-count", String(usable.length));
     usable.forEach(row => {
-      const item = el("div", `column-item ${row.kind === "negative" ? "is-negative" : ""}`.trim());
-      const barWrap = el("div", "column-bar-wrap");
-      const bar = el("div", "column-bar");
-      bar.style.height = `${Math.max(1, Number(row.value) / max * 100)}%`;
-      barWrap.append(bar);
-      item.append(el("div", "column-value", options.formatter ? options.formatter(row.value) : fmt(row.value)), barWrap, el("div", "column-label", row.label));
-      plot.append(item);
+      const item = el("div", `column-item${row.kind === "negative" ? " is-negative" : ""}`);
+      const barWrap = el("div", "column-bar-wrap"); const bar = el("div", "column-bar"); bar.style.height = `${Math.max(1, Number(row.value) / max * 100)}%`; barWrap.append(bar);
+      item.append(el("div", "column-value", fmt(row.value)), barWrap, el("div", "column-label", row.label)); plot.append(item);
     });
     root.append(plot);
   }
 
   function growthDistribution() {
-    const values = products.map(product => Number(product.sales_growth)).filter(Number.isFinite);
+    const values = products.map(product => product.sales_growth).filter(finite).map(Number);
     return [
       { label: "≤ -20%", value: values.filter(value => value <= -20).length, kind: "negative" },
       { label: "-20%–0", value: values.filter(value => value > -20 && value < 0).length, kind: "negative" },
       { label: "0–20%", value: values.filter(value => value >= 0 && value < 20).length, kind: "positive" },
-      { label: "≥ 20%", value: values.filter(value => value >= 20).length, kind: "positive" },
+      { label: "≥ 20%", value: values.filter(value => value >= 20).length, kind: "positive" }
     ];
   }
 
-  function renderOpportunities() {
-    const root = document.getElementById("opportunity-list");
-    const items = (model.top_opportunities || []).slice(0, 5);
-    if (!items.length) {
-      root.append(el("div", "empty-state", "没有足够数据计算机会指数。"));
-      return;
+  const opportunities = (Array.isArray(model.top_opportunities) ? model.top_opportunities : []).slice(0, 6);
+
+  function renderOpportunity(selectedIndex = 0) {
+    if (!opportunities.length) {
+      elements.opportunityFocus.replaceChildren(el("div", "empty-state", "没有足够数据计算机会指数。"));
+      elements.opportunityList.replaceChildren(); return;
     }
-    items.forEach((product, index) => {
-      const card = el("article", "opportunity-card");
-      const rank = el("div", "rank");
-      rank.append(el("span", "", `#${String(index + 1).padStart(2, "0")}`), el("strong", "score", fmt(product.opportunity_score)));
-      card.append(rank, el("h3", "", text(product.product_name)), el("p", "", `${text(product.category)} · ${text(product.shop_name)}`));
-      const stats = el("div", "card-stats");
-      stats.append(el("span", "", `销量 ${fmt(product.sales)}`), el("span", "", `销售额 ${money(product.revenue)}`));
-      card.append(stats);
-      root.append(card);
+    state.selectedOpportunity = Math.max(0, Math.min(selectedIndex, opportunities.length - 1));
+    const selected = opportunities[state.selectedOpportunity];
+    const top = el("div", "section-title-row"); top.append(el("span", "brief-index", "OPPORTUNITY FOCUS"), el("span", "rank-badge", `#${String(state.selectedOpportunity + 1).padStart(2, "0")}`));
+    const bottom = el("div", "focus-bottom");
+    const score = el("div", "focus-score"); score.append(el("strong", "", fmt(selected.opportunity_score)), el("span", "", "机会指数 / 数据集内排序"));
+    const stats = el("div", "focus-stats");
+    [["销量", fmt(selected.sales)], ["增长", pct(selected.sales_growth)], ["销售额", money(selected.revenue)]].forEach(([label, value]) => { const item = el("div", "focus-stat"); item.append(el("span", "", label), el("strong", "", value)); stats.append(item); });
+    bottom.append(score, stats);
+    elements.opportunityFocus.replaceChildren(top, el("div", "focus-category", `${text(selected.category)} · ${text(selected.shop_name)}`), el("div", "focus-name", text(selected.product_name)), bottom);
+    elements.opportunityList.replaceChildren();
+    opportunities.forEach((product, index) => {
+      if (index === state.selectedOpportunity) return;
+      const button = el("button", `opportunity-row${index === state.selectedOpportunity ? " active" : ""}`); button.type = "button"; button.dataset.opportunity = String(index);
+      const detail = el("span"); detail.append(el("span", "opportunity-name", text(product.product_name)), el("span", "opportunity-shop", text(product.shop_name)));
+      button.append(el("span", "rank", String(index + 1).padStart(2, "0")), detail, el("span", "opportunity-score", fmt(product.opportunity_score))); elements.opportunityList.append(button);
     });
   }
 
-  let filtered = [...products];
+  const scoreValues = products.map(product => Number(product.opportunity_score)).filter(Number.isFinite).sort((a, b) => a - b);
+  const opportunityCutoff = scoreValues.length ? scoreValues[Math.floor((scoreValues.length - 1) * .8)] : Infinity;
+  const hasMissing = product => [product.price, product.sales, product.sales_growth, product.revenue, product.commission_rate].some(value => !finite(value));
+
+  function getFiltered() {
+    const query = elements.search.value.trim().toLocaleLowerCase("zh-CN");
+    let rows = products.filter(product => {
+      const haystack = [product.product_name, product.product_id, product.shop_name, product.category].join(" ").toLocaleLowerCase("zh-CN");
+      const matchesQuery = !query || haystack.includes(query);
+      const matchesCategory = !elements.category.value || product.category === elements.category.value;
+      const matchesQuick = state.quick === "all" || (state.quick === "opportunity" && finite(product.opportunity_score) && Number(product.opportunity_score) >= opportunityCutoff) || (state.quick === "growth" && finite(product.sales_growth) && Number(product.sales_growth) >= 20) || (state.quick === "decline" && finite(product.sales_growth) && Number(product.sales_growth) < 0) || (state.quick === "missing" && hasMissing(product));
+      return matchesQuery && matchesCategory && matchesQuick;
+    });
+    const [key, direction] = elements.sort.value.split(":");
+    rows.sort((a, b) => {
+      const av = finite(a[key]) ? Number(a[key]) : (direction === "asc" ? Infinity : -Infinity);
+      const bv = finite(b[key]) ? Number(b[key]) : (direction === "asc" ? Infinity : -Infinity);
+      return direction === "asc" ? av - bv : bv - av;
+    });
+    return rows;
+  }
 
   function linkCell(product) {
-    const cell = document.createElement("td");
+    const cell = el("td", "field-links"); cell.dataset.column = "links";
     [["FastMoss", product.fastmoss_url], ["TikTok", product.tiktok_url]].forEach(([label, url]) => {
-      const valid = safeUrl(url);
-      if (!valid) return;
-      const anchor = el("a", "table-link", label);
-      anchor.href = valid;
-      anchor.target = "_blank";
-      anchor.rel = "noreferrer";
-      cell.append(anchor);
+      const valid = safeUrl(url); if (!valid) return;
+      const anchor = el("a", "table-link", label); anchor.href = valid; anchor.target = "_blank"; anchor.rel = "noreferrer"; cell.append(anchor);
     });
-    if (!cell.childNodes.length) cell.textContent = "—";
+    if (!cell.childNodes.length) cell.append(el("span", "missing", "—"));
     return cell;
   }
 
-  function renderTable() {
-    const query = document.getElementById("search-input").value.trim().toLocaleLowerCase("zh-CN");
-    const category = document.getElementById("category-select").value;
-    const [sortKey, direction] = document.getElementById("sort-select").value.split(":");
-    filtered = products.filter(product => {
-      const haystack = [product.product_name, product.shop_name, product.category].join(" ").toLocaleLowerCase("zh-CN");
-      return (!query || haystack.includes(query)) && (!category || product.category === category);
-    });
-    filtered.sort((a, b) => {
-      const av = finite(a[sortKey]) ? Number(a[sortKey]) : (direction === "asc" ? Infinity : -Infinity);
-      const bv = finite(b[sortKey]) ? Number(b[sortKey]) : (direction === "asc" ? Infinity : -Infinity);
-      return direction === "asc" ? av - bv : bv - av;
-    });
-
-    const body = document.getElementById("product-body");
-    body.replaceChildren();
-    filtered.slice(0, 200).forEach(product => {
-      const row = document.createElement("tr");
-      const name = el("td", "product-name", text(product.product_name));
-      name.append(el("span", "shop-name", text(product.shop_name)));
-      const growth = el("td", finite(product.sales_growth) && Number(product.sales_growth) < 0 ? "negative" : "positive", pct(product.sales_growth));
-      row.append(
-        name,
-        el("td", "", text(product.category)),
-        el("td", "", finite(product.price) ? money(product.price) : "—"),
-        el("td", "", fmt(product.sales)),
-        growth,
-        el("td", "", money(product.revenue)),
-        el("td", "", finite(product.commission_rate) ? `${fmt(product.commission_rate)}%` : "—"),
-        el("td", "positive", fmt(product.opportunity_score)),
-        linkCell(product)
-      );
-      body.append(row);
-    });
-    document.getElementById("table-count").textContent = `匹配 ${filtered.length} 条，页面显示前 ${Math.min(filtered.length, 200)} 条。`;
+  function dataCell(content, className = "", column = "") {
+    const cell = el("td", className, content); if (column) { cell.dataset.column = column; cell.classList.add(`field-${column}`); } return cell;
   }
 
-  function setupFilters() {
-    const select = document.getElementById("category-select");
-    [...new Set(products.map(product => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")).forEach(category => {
-      const option = document.createElement("option");
-      option.value = category;
-      option.textContent = category;
-      select.append(option);
-    });
-    ["search-input", "category-select", "sort-select"].forEach(id => {
-      document.getElementById(id).addEventListener(id === "search-input" ? "input" : "change", renderTable);
-    });
+  function renderTable() {
+    const rows = getFiltered();
+    const pages = Math.max(1, Math.ceil(rows.length / state.pageSize)); state.page = Math.min(state.page, pages);
+    const start = (state.page - 1) * state.pageSize; const visible = rows.slice(start, start + state.pageSize);
+    elements.body.replaceChildren();
+    if (!visible.length) {
+      const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 10; cell.append(el("div", "empty-state", "没有匹配的商品，请调整筛选条件。")); row.append(cell); elements.body.append(row);
+    } else {
+      visible.forEach((product, index) => {
+        const row = document.createElement("tr");
+        const productCell = document.createElement("td");
+        const primary = el("div", "product-primary");
+        const detail = el("span"); detail.append(el("div", "product-name", text(product.product_name)), el("div", "product-id", text(product.product_id)));
+        primary.append(el("span", "product-index", String(start + index + 1).padStart(3, "0")), detail); productCell.append(primary);
+        const growthClass = finite(product.sales_growth) && Number(product.sales_growth) < 0 ? "numeric negative" : "numeric positive";
+        row.append(productCell, dataCell(text(product.shop_name), "field-shop", "shop"), dataCell(text(product.category)), dataCell(money(product.price), "numeric"), dataCell(fmt(product.sales), "numeric"), dataCell(pct(product.sales_growth), growthClass), dataCell(money(product.revenue), "numeric field-revenue", "revenue"), dataCell(finite(product.commission_rate) ? `${fmt(product.commission_rate)}%` : "—", `numeric field-commission${finite(product.commission_rate) ? "" : " missing"}`, "commission"), dataCell(fmt(product.opportunity_score), "numeric score-cell"), linkCell(product));
+        elements.body.append(row);
+      });
+    }
+    const from = rows.length ? start + 1 : 0; const to = Math.min(start + state.pageSize, rows.length);
+    elements.resultCount.textContent = `完整数据 ${products.length} 条 · 当前匹配 ${rows.length} 条`;
+    elements.tableSummary.textContent = `显示 ${from}–${to}，共 ${rows.length} 条`;
+    elements.pageLabel.textContent = `第 ${state.page} / ${pages} 页`;
+    elements.prev.disabled = state.page <= 1; elements.next.disabled = state.page >= pages;
+    applyColumns();
+  }
+
+  function applyColumns() {
+    Object.entries(state.columns).forEach(([name, visible]) => document.querySelectorAll(`[data-column="${name}"], .field-${name}`).forEach(node => { node.style.display = visible ? "" : "none"; }));
   }
 
   function csvEscape(value) {
@@ -330,30 +303,31 @@
     return /[",\r\n]/.test(raw) ? `"${raw.replaceAll('"', '""')}"` : raw;
   }
 
-  function setupDownload() {
-    document.getElementById("download-button").addEventListener("click", () => {
-      const fields = ["product_name", "product_id", "shop_name", "category", "price", "sales", "sales_growth", "revenue", "commission_rate", "opportunity_score", "fastmoss_url", "tiktok_url"];
-      const lines = [fields.join(","), ...filtered.map(product => fields.map(field => csvEscape(product[field])).join(","))];
-      const blob = new Blob(["\ufeff", lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "tk-kanban-filtered.csv";
-      anchor.click();
-      URL.revokeObjectURL(url);
-    });
+  function downloadCsv() {
+    const rows = getFiltered();
+    const fields = ["product_name", "product_id", "shop_name", "category", "price", "sales", "sales_growth", "revenue", "commission_rate", "opportunity_score", "fastmoss_url", "tiktok_url"];
+    const lines = [fields.join(","), ...rows.map(row => fields.map(field => csvEscape(row[field])).join(","))];
+    const url = URL.createObjectURL(new Blob(["\ufeff", lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "tk-kanban-filtered.csv"; anchor.click(); URL.revokeObjectURL(url); showToast(`已导出 ${rows.length} 条筛选结果`);
+  }
+
+  function setupInteractions() {
+    [...new Set(products.map(product => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")).forEach(category => { const option = document.createElement("option"); option.value = category; option.textContent = category; elements.category.append(option); });
+    [elements.search, elements.category, elements.sort].forEach(control => control.addEventListener(control === elements.search ? "input" : "change", () => { state.page = 1; renderTable(); }));
+    elements.pageSize.addEventListener("change", () => { state.pageSize = Number(elements.pageSize.value); state.page = 1; renderTable(); });
+    elements.prev.addEventListener("click", () => { if (state.page > 1) { state.page -= 1; renderTable(); } });
+    elements.next.addEventListener("click", () => { const pages = Math.ceil(getFiltered().length / state.pageSize); if (state.page < pages) { state.page += 1; renderTable(); } });
+    document.querySelectorAll("[data-quick]").forEach(button => button.addEventListener("click", () => { state.quick = button.dataset.quick; state.page = 1; document.querySelectorAll("[data-quick]").forEach(item => item.classList.toggle("active", item === button)); renderTable(); }));
+    elements.fieldsButton.addEventListener("click", () => { const open = elements.fieldMenu.hidden; elements.fieldMenu.hidden = !open; elements.fieldsButton.setAttribute("aria-expanded", String(open)); });
+    document.querySelectorAll("[data-field]").forEach(input => input.addEventListener("change", () => { state.columns[input.dataset.field] = input.checked; applyColumns(); }));
+    document.addEventListener("click", event => { if (!event.target.closest(".popover")) { elements.fieldMenu.hidden = true; elements.fieldsButton.setAttribute("aria-expanded", "false"); } });
+    elements.opportunityList.addEventListener("click", event => { const button = event.target.closest("[data-opportunity]"); if (button) renderOpportunity(Number(button.dataset.opportunity)); });
+    [document.getElementById("download-top"), document.getElementById("download-table")].forEach(button => button.addEventListener("click", downloadCsv));
+    const navLinks = [...document.querySelectorAll(".nav a")];
+    const observer = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) navLinks.forEach(link => link.classList.toggle("active", link.getAttribute("href") === `#${entry.target.id}`)); }), { rootMargin: "-30% 0px -60%", threshold: 0 });
+    ["overview", "brief", "structure", "opportunities", "products"].forEach(id => observer.observe(document.getElementById(id)));
   }
 
   const priceRows = (model.price_distribution || []).map(row => ({ label: text(row.label), value: Number(row.product_count) || 0, kind: "positive" }));
-  renderHeader();
-  renderKpis();
-  renderInsights();
-  renderBars("category-chart", model.category_summary, "name", "revenue", money);
-  renderPie("category-pie", categoryRevenueRows());
-  renderColumns("price-chart", priceRows);
-  renderColumns("growth-chart", growthDistribution());
-  renderOpportunities();
-  setupFilters();
-  setupDownload();
-  renderTable();
+  renderHeader(); renderKpis(); renderInsights(); renderBars("category-chart", model.category_summary, "name", "revenue", money); renderPie("category-pie", model.category_summary); renderColumns("price-chart", priceRows); renderColumns("growth-chart", growthDistribution()); renderOpportunity(); setupInteractions(); renderTable();
 })();
