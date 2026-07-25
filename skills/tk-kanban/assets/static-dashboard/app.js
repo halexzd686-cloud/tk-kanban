@@ -80,25 +80,27 @@
     });
   }
 
-  function firstInsight(value, fallback) {
-    return Array.isArray(value) && value.length ? value[0] : fallback;
+  function insightItems(value, fallback) {
+    return Array.isArray(value) && value.length ? value : [fallback];
   }
 
   function renderInsights() {
     const insights = model.insights || {};
     document.getElementById("executive-summary").textContent = insights.executive_summary || "当前没有可验证的经营结论。";
     const groups = [
-      ["机会信号", firstInsight(insights.opportunities, "当前没有明确的机会信号。")],
-      ["风险提示", firstInsight(insights.risks, "当前没有明确的风险提示。")],
-      ["建议动作", firstInsight(insights.recommended_actions, "建议先复核数据完整性，再决定下一步动作。")]
+      ["机会信号", insightItems(insights.opportunities, "当前没有明确的机会信号。")],
+      ["风险提示", insightItems(insights.risks, "当前没有明确的风险提示。")],
+      ["建议动作", insightItems(insights.recommended_actions, "建议先复核数据完整性，再决定下一步动作。")]
     ];
     const side = document.getElementById("brief-side");
     side.replaceChildren();
-    groups.forEach(([title, content]) => {
+    groups.forEach(([title, items]) => {
       const item = el("article", "brief-item");
       const head = el("div", "brief-item-head");
       head.append(el("span", "brief-marker"), el("span", "", title));
-      item.append(head, el("p", "", content));
+      const list = el("ul", "brief-list");
+      items.forEach(content => list.append(el("li", "", content)));
+      item.append(head, list);
       side.append(item);
     });
     if (Array.isArray(insights.limitations) && insights.limitations.length) {
@@ -300,7 +302,8 @@
 
   function csvEscape(value) {
     const raw = value === null || value === undefined ? "" : String(value);
-    return /[",\r\n]/.test(raw) ? `"${raw.replaceAll('"', '""')}"` : raw;
+    const safe = typeof value === "string" && /^[\t\r ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+    return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
   }
 
   function downloadCsv() {
