@@ -88,6 +88,10 @@ class FakeElement {
     this.listeners.click?.({ target: this });
   }
 
+  dispatch(type) {
+    this.listeners[type]?.({ target: this });
+  }
+
   closest() {
     return null;
   }
@@ -104,7 +108,7 @@ function visibleText(node) {
 }
 
 
-function createRuntime() {
+function createRuntime(options = {}) {
   const ids = [
     "dashboard-data", "product-body", "search-input", "category-select", "sort-select",
     "page-size", "result-count", "table-summary", "page-label", "prev-page", "next-page",
@@ -136,41 +140,40 @@ function createRuntime() {
     return link;
   });
 
+  const defaultProducts = [{
+    product_name: "=1+1",
+    product_id: "0001",
+    shop_name: "@SUM(1)",
+    category: "Test",
+    price: 10,
+    sales: 10,
+    sales_growth: 25,
+    revenue: 100,
+    commission_rate: 12,
+    opportunity_score: 90,
+    fastmoss_url: "",
+    tiktok_url: "",
+  }];
+  const products = options.products || defaultProducts;
   const model = {
+    locale: options.locale,
     kpis: {
-      product_count: 1,
-      total_sales: 10,
-      total_revenue: 100,
+      product_count: products.length,
+      total_sales: products.reduce((sum, product) => sum + Number(product.sales || 0), 0),
+      total_revenue: products.reduce((sum, product) => sum + Number(product.revenue || 0), 0),
       median_price: 10,
       average_commission: 12,
       shop_count: 1,
     },
-    data_quality: { status: "ready", warnings: [] },
-    products: [{
-      product_name: "=1+1",
-      product_id: "0001",
-      shop_name: "@SUM(1)",
-      category: "Test",
-      price: 10,
-      sales: 10,
-      sales_growth: 25,
-      revenue: 100,
-      commission_rate: 12,
-      opportunity_score: 90,
-      fastmoss_url: "",
-      tiktok_url: "",
-    }],
+    data_quality: {
+      status: options.warnings?.length ? "warning" : "ready",
+      row_count: products.length,
+      warnings: options.warnings || [],
+    },
+    products,
     category_summary: [{ name: "Test", revenue: 100 }],
     price_distribution: [{ label: "$0-$20", product_count: 1 }],
-    top_opportunities: [{
-      product_name: "=1+1",
-      shop_name: "@SUM(1)",
-      category: "Test",
-      sales: 10,
-      sales_growth: 25,
-      revenue: 100,
-      opportunity_score: 90,
-    }],
+    top_opportunities: products,
     insights: {
       executive_summary: "Summary.",
       opportunities: ["Opportunity A.", "Opportunity B."],
@@ -245,4 +248,80 @@ test("neutralizes spreadsheet formulas in CSV exports", () => {
   const csv = runtime.getExportedCsv();
   assert.match(csv, /^'=1\+1,/m);
   assert.match(csv, /,'@SUM\(1\),/);
+});
+
+
+const structuredWarning = {
+  code: "partial_fields",
+  fields: [
+    { field: "category", available_count: 1, missing_count: 2 },
+    { field: "commission_rate", available_count: 2, missing_count: 1 },
+  ],
+  ranking_fields: ["commission_rate"],
+};
+
+
+test("renders structured quality warnings in Chinese by default", () => {
+  const runtime = createRuntime({ warnings: [structuredWarning] });
+  const warning = runtime.elements.get("quality-panel").textContent;
+  assert.equal(
+    warning,
+    "数据说明：分类缺失 2 条，佣金比例缺失 1 条；排名按可用值计算。",
+  );
+  assert.doesNotMatch(warning, /Some metrics|partially missing/i);
+});
+
+
+test("renders structured quality warnings in English only for an English locale", () => {
+  const runtime = createRuntime({ locale: "en-US", warnings: [structuredWarning] });
+  assert.equal(
+    runtime.elements.get("quality-panel").textContent,
+    "Data notes: Category is missing in 2 rows; Commission rate is missing in 1 row. Rankings use available values only.",
+  );
+});
+
+
+test("localizes the known legacy English warning in a Chinese dashboard", () => {
+  const runtime = createRuntime({
+    warnings: ["Some metrics are partially missing; rankings use available values only."],
+  });
+  assert.equal(
+    runtime.elements.get("quality-panel").textContent,
+    "数据说明：部分字段存在缺失；排名按可用值计算。",
+  );
+});
+
+
+test("exports the complete filtered dataset in the selected stable sort order", () => {
+  const products = [
+    { product_name: "Beta", product_id: "2", shop_name: "Shop B", category: "Test", price: 20, sales: 2, sales_growth: 5, revenue: 200, commission_rate: 10, opportunity_score: 70 },
+    { product_name: "Alpha", product_id: "1", shop_name: "Shop A", category: "Test", price: 30, sales: 3, sales_growth: 10, revenue: 300, commission_rate: 20, opportunity_score: 80 },
+    { product_name: "Missing", product_id: "3", shop_name: "Shop C", category: "Test", price: null, sales: 1, sales_growth: null, revenue: null, commission_rate: null, opportunity_score: 60 },
+  ];
+  const runtime = createRuntime({ products });
+  const sort = runtime.elements.get("sort-select");
+
+  sort.value = "revenue:asc";
+  sort.dispatch("change");
+  runtime.elements.get("download-top").click();
+  assert.deepEqual(
+    runtime.getExportedCsv().split("\r\n").slice(1).map(line => line.split(",")[0]),
+    ["Beta", "Alpha", "Missing"],
+  );
+
+  sort.value = "revenue:desc";
+  sort.dispatch("change");
+  runtime.elements.get("download-top").click();
+  assert.deepEqual(
+    runtime.getExportedCsv().split("\r\n").slice(1).map(line => line.split(",")[0]),
+    ["Alpha", "Beta", "Missing"],
+  );
+
+  sort.value = "product_name:desc";
+  sort.dispatch("change");
+  runtime.elements.get("download-top").click();
+  assert.deepEqual(
+    runtime.getExportedCsv().split("\r\n").slice(1).map(line => line.split(",")[0]),
+    ["Missing", "Beta", "Alpha"],
+  );
 });

@@ -12,6 +12,7 @@ from _shared import clean_string, emit, fail, parse_number, utc_now, write_json
 
 NUMERIC_FIELDS = ("price", "commission_rate", "sales", "sales_growth", "total_sales", "total_revenue", "revenue", "shop_total_sales")
 SCORE_WEIGHTS = {"sales": 35.0, "revenue": 25.0, "sales_growth": 25.0, "commission_rate": 15.0}
+QUALITY_FIELDS = ("price", "sales", "revenue", "sales_growth", "commission_rate", "category", "shop_name")
 
 
 def number(value: Any) -> float | None:
@@ -106,11 +107,31 @@ def main() -> None:
         items = [row for row in rows if row.get("price") is not None and (low is None or row["price"] >= low) and (high is None or row["price"] < high)]
         price_distribution.append({"label": label, "product_count": len(items), "sales": compact(sum(row.get("sales") or 0 for row in items))})
 
-    availability = {field: sum(1 for row in rows if row.get(field) not in (None, "")) for field in ("price", "sales", "revenue", "sales_growth", "commission_rate", "category", "shop_name")}
-    missing_metrics = [field for field, count in availability.items() if count == 0]
-    warnings = [f"No usable values for {field}." for field in missing_metrics]
-    if not warnings and any(count < len(rows) for count in availability.values()):
-        warnings.append("Some metrics are partially missing; rankings use available values only.")
+    availability = {
+        field: sum(1 for row in rows if row.get(field) not in (None, ""))
+        for field in QUALITY_FIELDS
+    }
+    missing_fields = []
+    partial_fields = []
+    for field, available_count in availability.items():
+        missing_count = len(rows) - available_count
+        if missing_count == 0:
+            continue
+        detail = {
+            "field": field,
+            "available_count": available_count,
+            "missing_count": missing_count,
+        }
+        (missing_fields if available_count == 0 else partial_fields).append(detail)
+
+    warnings = []
+    for code, fields in (("missing_fields", missing_fields), ("partial_fields", partial_fields)):
+        if fields:
+            warnings.append({
+                "code": code,
+                "fields": fields,
+                "ranking_fields": [item["field"] for item in fields if item["field"] in SCORE_WEIGHTS],
+            })
 
     top_count = max(1, args.top)
     opportunities = sorted(rows, key=lambda row: row.get("opportunity_score") or -1, reverse=True)[:top_count]

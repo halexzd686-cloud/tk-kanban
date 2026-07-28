@@ -11,6 +11,37 @@ The workflow creates four evidence artifacts before rendering:
 - `normalization-report.json`: mapping and row-level processing counts.
 - `dashboard-model.json`: deterministic KPIs, groups, rankings, data-quality notes, and display rows.
 
+## Data-quality warning contract
+
+`dashboard-model.json` stores warning codes and counts, never display-language
+sentences. The renderer translates them according to `locale` (`zh-CN` by
+default; `en-US` when explicitly requested).
+
+```json
+{
+  "data_quality": {
+    "status": "warning",
+    "row_count": 12,
+    "field_availability": {"category": 9, "commission_rate": 10},
+    "warnings": [
+      {
+        "code": "partial_fields",
+        "fields": [
+          {"field": "category", "available_count": 9, "missing_count": 3},
+          {"field": "commission_rate", "available_count": 10, "missing_count": 2}
+        ],
+        "ranking_fields": ["commission_rate"]
+      }
+    ]
+  }
+}
+```
+
+Supported warning codes are `missing_fields` and `partial_fields`.
+`ranking_fields` lists only missing fields that affect the deterministic
+opportunity ranking; dimension fields such as `category` must not be described
+as metrics or ranking factors.
+
 ## Agent insight contract
 
 Write UTF-8 JSON with exactly these top-level fields:
@@ -36,7 +67,8 @@ Requirements:
 
 ## Rendered output
 
-`render_dashboard.py` copies the bundled `app.js` and `styles.css`, injects the full model into the template, and writes:
+`render_dashboard.py` copies the bundled `app.js` and `styles.css`, injects the
+full model and normalized locale into the template, and writes:
 
 ```text
 dashboard/
@@ -46,6 +78,8 @@ dashboard/
 ```
 
 The final webpage must work through `file://` and must not load remote scripts or stylesheets.
+The product workbench and CSV export must share the same stable sort function;
+missing values are always placed last.
 
 ## Default chart set
 

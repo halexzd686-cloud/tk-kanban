@@ -75,6 +75,51 @@ class SkillRepositoryTests(unittest.TestCase):
 
 
 class DashboardPipelineTests(unittest.TestCase):
+    def test_metrics_emit_structured_quality_warnings(self) -> None:
+        scripts = active_skill() / "scripts"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "normalized.csv"
+            output = root / "dashboard-model.json"
+            source.write_text(
+                "\n".join([
+                    "product_name,price,sales,revenue,sales_growth,commission_rate,category,shop_name",
+                    "A,10,10,100,5,12,Home,Shop A",
+                    "B,20,20,400,10,,Home,Shop B",
+                    "C,30,30,900,15,18,,Shop C",
+                ]),
+                encoding="utf-8-sig",
+            )
+
+            build = subprocess.run(
+                [
+                    sys.executable,
+                    str(scripts / "build_dashboard_metrics.py"),
+                    str(source),
+                    "--output",
+                    str(output),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+
+            quality = json.loads(output.read_text(encoding="utf-8"))["data_quality"]
+            self.assertEqual(quality["status"], "warning")
+            self.assertEqual(
+                quality["warnings"],
+                [{
+                    "code": "partial_fields",
+                    "fields": [
+                        {"field": "commission_rate", "available_count": 2, "missing_count": 1},
+                        {"field": "category", "available_count": 2, "missing_count": 1},
+                    ],
+                    "ranking_fields": ["commission_rate"],
+                }],
+            )
+            self.assertNotIn("Some metrics", json.dumps(quality, ensure_ascii=False))
+
     def test_render_and_validate_smoke_dashboard(self) -> None:
         skill = active_skill()
         scripts = skill / "scripts"
@@ -165,6 +210,10 @@ class DashboardPipelineTests(unittest.TestCase):
             result = json.loads(validate.stdout)
             self.assertEqual(result["status"], "passed")
             self.assertEqual(result["product_count"], 1)
+            self.assertIn(
+                '"locale":"zh-CN"',
+                (output_dir / "index.html").read_text(encoding="utf-8"),
+            )
             self.assertEqual(
                 {path.name for path in output_dir.iterdir()},
                 {"index.html", "app.js", "styles.css"},

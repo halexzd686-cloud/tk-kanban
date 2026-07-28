@@ -9,6 +9,8 @@ from _shared import emit, fail, skill_root, utc_now
 
 
 INSIGHT_KEYS = ("executive_summary", "opportunities", "risks", "recommended_actions", "limitations")
+DEFAULT_LOCALE = "zh-CN"
+SUPPORTED_LOCALES = {"zh-CN", "en-US"}
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -31,10 +33,25 @@ def validate_insights(payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def normalize_locale(value: Any) -> str:
+    locale = str(value or DEFAULT_LOCALE).strip()
+    if locale.lower().startswith("zh"):
+        return "zh-CN"
+    if locale.lower().startswith("en"):
+        return "en-US"
+    fail(
+        f"Unsupported dashboard locale: {locale}",
+        3,
+        supported_locales=sorted(SUPPORTED_LOCALES),
+    )
+    raise AssertionError("fail() must exit")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render the offline tk-kanban HTML dashboard.")
     parser.add_argument("--model", required=True, help="dashboard-model.json path")
     parser.add_argument("--insights", help="Optional agent-authored insights.json path")
+    parser.add_argument("--locale", help="Dashboard locale: zh-CN (default) or en-US")
     parser.add_argument("--output-dir", required=True, help="Dashboard output directory")
     args = parser.parse_args()
 
@@ -44,6 +61,7 @@ def main() -> None:
         model["insights"] = validate_insights(load_json(Path(args.insights).expanduser().resolve()))
     else:
         model["insights"] = validate_insights(model.get("insights", {}))
+    model["locale"] = normalize_locale(args.locale or model.get("locale"))
     model["rendered_at"] = utc_now()
 
     template_dir = skill_root() / "assets" / "static-dashboard"

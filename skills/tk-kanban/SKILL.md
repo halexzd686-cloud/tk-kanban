@@ -26,7 +26,7 @@ Use the active Python interpreter. Pass explicit paths; do not rely on the curre
 python scripts/inspect_source.py INPUT --output INSPECTION_JSON
 python scripts/normalize_products.py INPUT --output NORMALIZED_CSV --report NORMALIZATION_JSON
 python scripts/build_dashboard_metrics.py NORMALIZED_CSV --output DASHBOARD_MODEL_JSON
-python scripts/render_dashboard.py --model DASHBOARD_MODEL_JSON --insights INSIGHTS_JSON --output-dir DASHBOARD_DIR
+python scripts/render_dashboard.py --model DASHBOARD_MODEL_JSON --insights INSIGHTS_JSON [--locale zh-CN|en-US] --output-dir DASHBOARD_DIR
 python scripts/validate_dashboard.py DASHBOARD_DIR
 ```
 
@@ -60,6 +60,7 @@ Never call DeepSeek, OpenAI, or another model API from bundled scripts. The exec
 - Do not invent missing metrics, causal explanations, market-wide claims, or historical trends.
 - Label deterministic ranking as `机会指数`, not `AI评分`.
 - Surface missing fields and data-quality limitations in the dashboard.
+- Keep data-quality warnings language-neutral in the model. The renderer defaults to `zh-CN`; use `--locale en-US` only when the user requests an English dashboard.
 - Do not expose API keys, tokens, credentials, or unrelated local files.
 - Keep the final dashboard offline-capable: no CDN, remote script, package installation, `fetch()` call, or running server.
 - Use UTF-8 for JSON/HTML and UTF-8 with BOM for generated CSV files.

@@ -3,11 +3,37 @@
 
   const model = JSON.parse(document.getElementById("dashboard-data").textContent);
   const products = Array.isArray(model.products) ? model.products : [];
-  const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
+  const locale = /^en(?:-|$)/i.test(String(model.locale || "")) ? "en-US" : "zh-CN";
+  const copy = {
+    "zh-CN": {
+      qualityPrefix: "数据说明：",
+      fieldLabels: {
+        price: "价格", sales: "销量", revenue: "销售额", sales_growth: "销量增长率",
+        commission_rate: "佣金比例", category: "分类", shop_name: "店铺名称",
+      },
+      missingField: (label, count) => `${label}缺失 ${count} 条（无可用值）`,
+      partialField: (label, count) => `${label}缺失 ${count} 条`,
+      rankingNote: "排名按可用值计算。",
+      legacyPartial: "部分字段存在缺失；排名按可用值计算。",
+    },
+    "en-US": {
+      qualityPrefix: "Data notes: ",
+      fieldLabels: {
+        price: "Price", sales: "Sales", revenue: "Revenue", sales_growth: "Sales growth",
+        commission_rate: "Commission rate", category: "Category", shop_name: "Shop name",
+      },
+      missingField: (label, count) => `${label} is unavailable (${count} missing ${count === 1 ? "row" : "rows"})`,
+      partialField: (label, count) => `${label} is missing in ${count} ${count === 1 ? "row" : "rows"}`,
+      rankingNote: "Rankings use available values only.",
+      legacyPartial: "Some fields are partially missing; rankings use available values only.",
+    },
+  }[locale];
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
   const SVG_NS = "http://www.w3.org/2000/svg";
   const PIE_COLORS = ["#0d574e", "#166f63", "#6d9f96", "#9dc1b9", "#d1e2dd"];
+  const NUMERIC_SORT_FIELDS = new Set(["price", "sales", "sales_growth", "revenue", "commission_rate", "opportunity_score"]);
   const state = { page: 1, pageSize: 50, quick: "all", selectedOpportunity: 0, columns: { shop: true, revenue: true, commission: true, links: true } };
 
   const elements = {
@@ -32,6 +58,27 @@
   const text = value => value === null || value === undefined || value === "" ? "—" : String(value);
   const safeUrl = value => /^https?:\/\//i.test(String(value || "")) ? String(value) : "";
 
+  function formatQualityWarning(warning) {
+    if (typeof warning === "string") {
+      if (warning === "Some metrics are partially missing; rankings use available values only.") return copy.legacyPartial;
+      const legacyMissing = warning.match(/^No usable values for ([a-z_]+)\.$/);
+      if (legacyMissing) {
+        const field = legacyMissing[1];
+        return copy.missingField(copy.fieldLabels[field] || field, Number(model.data_quality?.row_count) || products.length);
+      }
+      return warning;
+    }
+    if (!warning || typeof warning !== "object") return "";
+    const fields = Array.isArray(warning.fields) ? warning.fields : [];
+    const formatter = warning.code === "missing_fields" ? copy.missingField : copy.partialField;
+    const details = fields.map(item => {
+      const field = String(item?.field || "");
+      return formatter(copy.fieldLabels[field] || field, Number(item?.missing_count) || 0);
+    }).filter(Boolean);
+    const rankingFields = Array.isArray(warning.ranking_fields) ? warning.ranking_fields : [];
+    return `${details.join(locale === "zh-CN" ? "，" : "; ")}${rankingFields.length ? `${locale === "zh-CN" ? "；" : ". "}${copy.rankingNote}` : locale === "zh-CN" ? "。" : "."}`;
+  }
+
   function showToast(message) {
     elements.toast.textContent = message;
     elements.toast.classList.add("show");
@@ -52,12 +99,12 @@
     topStatus.lastElementChild.textContent = `${fmt(kpis.product_count)} 条数据${ready ? "可用" : "需注意"}`;
     if (!ready) topStatus.classList.add("warning");
     const stamp = model.rendered_at || model.generated_at || "";
-    document.getElementById("generated-at").textContent = stamp ? `生成时间 · ${new Date(stamp).toLocaleString("zh-CN")} · 本地离线看板` : "本地离线看板";
+    document.getElementById("generated-at").textContent = stamp ? `生成时间 · ${new Date(stamp).toLocaleString(locale)} · 本地离线看板` : "本地离线看板";
     const warnings = Array.isArray(quality.warnings) ? quality.warnings : [];
     if (warnings.length) {
       const panel = document.getElementById("quality-panel");
       panel.hidden = false;
-      panel.textContent = `数据说明：${warnings.join(" ")}`;
+      panel.textContent = `${copy.qualityPrefix}${warnings.map(formatQualityWarning).filter(Boolean).join(" ")}`;
     }
   }
 
@@ -237,21 +284,38 @@
   const opportunityCutoff = scoreValues.length ? scoreValues[Math.floor((scoreValues.length - 1) * .8)] : Infinity;
   const hasMissing = product => [product.price, product.sales, product.sales_growth, product.revenue, product.commission_rate].some(value => !finite(value));
 
+  function compareProducts(a, b, key, direction) {
+    const aValue = a[key];
+    const bValue = b[key];
+    const aPresent = NUMERIC_SORT_FIELDS.has(key) ? finite(aValue) : text(aValue) !== "—";
+    const bPresent = NUMERIC_SORT_FIELDS.has(key) ? finite(bValue) : text(bValue) !== "—";
+    if (aPresent !== bPresent) return aPresent ? -1 : 1;
+
+    let comparison = 0;
+    if (aPresent && bPresent) {
+      comparison = NUMERIC_SORT_FIELDS.has(key)
+        ? Number(aValue) - Number(bValue)
+        : String(aValue).localeCompare(String(bValue), locale, { numeric: true, sensitivity: "base" });
+      if (direction === "desc") comparison *= -1;
+    }
+    if (comparison) return comparison;
+
+    const nameComparison = String(a.product_name || "").localeCompare(String(b.product_name || ""), locale, { numeric: true, sensitivity: "base" });
+    if (nameComparison) return nameComparison;
+    return String(a.product_id || "").localeCompare(String(b.product_id || ""), locale, { numeric: true, sensitivity: "base" });
+  }
+
   function getFiltered() {
-    const query = elements.search.value.trim().toLocaleLowerCase("zh-CN");
+    const query = elements.search.value.trim().toLocaleLowerCase(locale);
     let rows = products.filter(product => {
-      const haystack = [product.product_name, product.product_id, product.shop_name, product.category].join(" ").toLocaleLowerCase("zh-CN");
+      const haystack = [product.product_name, product.product_id, product.shop_name, product.category].join(" ").toLocaleLowerCase(locale);
       const matchesQuery = !query || haystack.includes(query);
       const matchesCategory = !elements.category.value || product.category === elements.category.value;
       const matchesQuick = state.quick === "all" || (state.quick === "opportunity" && finite(product.opportunity_score) && Number(product.opportunity_score) >= opportunityCutoff) || (state.quick === "growth" && finite(product.sales_growth) && Number(product.sales_growth) >= 20) || (state.quick === "decline" && finite(product.sales_growth) && Number(product.sales_growth) < 0) || (state.quick === "missing" && hasMissing(product));
       return matchesQuery && matchesCategory && matchesQuick;
     });
     const [key, direction] = elements.sort.value.split(":");
-    rows.sort((a, b) => {
-      const av = finite(a[key]) ? Number(a[key]) : (direction === "asc" ? Infinity : -Infinity);
-      const bv = finite(b[key]) ? Number(b[key]) : (direction === "asc" ? Infinity : -Infinity);
-      return direction === "asc" ? av - bv : bv - av;
-    });
+    rows.sort((a, b) => compareProducts(a, b, key, direction));
     return rows;
   }
 
@@ -315,7 +379,7 @@
   }
 
   function setupInteractions() {
-    [...new Set(products.map(product => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN")).forEach(category => { const option = document.createElement("option"); option.value = category; option.textContent = category; elements.category.append(option); });
+    [...new Set(products.map(product => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale)).forEach(category => { const option = document.createElement("option"); option.value = category; option.textContent = category; elements.category.append(option); });
     [elements.search, elements.category, elements.sort].forEach(control => control.addEventListener(control === elements.search ? "input" : "change", () => { state.page = 1; renderTable(); }));
     elements.pageSize.addEventListener("change", () => { state.pageSize = Number(elements.pageSize.value); state.page = 1; renderTable(); });
     elements.prev.addEventListener("click", () => { if (state.page > 1) { state.page -= 1; renderTable(); } });
