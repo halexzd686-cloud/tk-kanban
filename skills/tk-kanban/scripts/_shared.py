@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, NoReturn
 
-from market_adapter import parse_localized_number
+from market_adapter import parse_localized_number, parse_localized_percent
 
 
 SUPPORTED_SUFFIXES = {".csv", ".xlsx"}
@@ -173,7 +173,7 @@ def parse_number(value: Any) -> float | None:
 
 
 def parse_percent(value: Any) -> float | None:
-    return parse_number(value)
+    return parse_localized_percent(value)
 
 
 def clean_id(value: Any) -> str:

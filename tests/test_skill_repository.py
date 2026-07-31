@@ -85,8 +85,9 @@ class DashboardPipelineTests(unittest.TestCase):
             source.write_text(
                 "\n".join([
                     "product_name;price;country;sales;revenue;sales_growth;commission_rate;category;shop_name",
-                    "Produit A;€17,20;FR;1,2K;€20.640,00;10%;12,5%;Maison;Boutique A",
-                    "Produit B;€17,20–€22,50;FR;800;€15.880,00;-5%;10%;Maison;Boutique B",
+                    "Produit A;€17,20;FR;1,2K;18850.45;33.33%;12,5%;Maison;Boutique A",
+                    "Produit B;€56,95;FR;800;9920.10;-5.50%;10%;Maison;Boutique B",
+                    "Produit C;€24,95;FR;500;7310.75;8.25%;7.5%;Cuisine;Boutique C",
                 ]),
                 encoding="utf-8-sig",
             )
@@ -114,7 +115,10 @@ class DashboardPipelineTests(unittest.TestCase):
             self.assertEqual(model["schema_version"], 2)
             self.assertEqual(model["market"]["currency"], "EUR")
             self.assertEqual(model["products"][0]["price"], 17.2)
-            self.assertEqual(model["products"][1]["price_basis"], "range_midpoint")
+            self.assertEqual([product["price"] for product in model["products"]], [17.2, 56.95, 24.95])
+            self.assertEqual(model["products"][0]["revenue"], 18850.45)
+            self.assertEqual(model["products"][0]["sales_growth"], 33.33)
+            self.assertEqual(model["products"][0]["commission_rate"], 12.5)
             self.assertNotIn("top_opportunities", model)
             self.assertFalse(model["insights"]["executive_summary"])
 

@@ -9,7 +9,13 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "tk-kanban" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from market_adapter import detect_market, normalize_date, parse_localized_number, parse_price_range  # noqa: E402
+from market_adapter import (  # noqa: E402
+    detect_market,
+    normalize_date,
+    parse_localized_number,
+    parse_localized_percent,
+    parse_price_range,
+)
 from _shared import read_xlsx  # noqa: E402
 
 try:
@@ -44,6 +50,22 @@ class MarketAdapterTests(unittest.TestCase):
         self.assertEqual(context.currency, "EUR")
         self.assertEqual(context.decimal_separator, ",")
         self.assertAlmostEqual(parse_localized_number("€17,20", context), 17.2)
+
+    def test_value_separator_wins_for_mixed_fastmoss_formats(self) -> None:
+        headers = ["price", "revenue", "sales_growth", "commission_rate"]
+        rows = [
+            {"price": "€17,20", "revenue": "18850.45", "sales_growth": "33.33%", "commission_rate": "12.5%"},
+            {"price": "€56,95", "revenue": "9920.10", "sales_growth": "8.25%", "commission_rate": "10.0%"},
+            {"price": "€24,95", "revenue": "7310.75", "sales_growth": "-5.50%", "commission_rate": "7.5%"},
+        ]
+        context = detect_market(headers, rows, {header: header for header in headers})
+
+        self.assertEqual(context.currency, "EUR")
+        self.assertEqual(context.decimal_separator, ".")
+        self.assertEqual([parse_localized_number(row["price"], context) for row in rows], [17.2, 56.95, 24.95])
+        self.assertEqual(parse_localized_number(rows[0]["revenue"], context), 18850.45)
+        self.assertEqual(parse_localized_percent(rows[0]["sales_growth"], context), 33.33)
+        self.assertEqual(parse_localized_percent("12,5%", context), 12.5)
 
     def test_parses_price_ranges_and_uses_ordered_bounds(self) -> None:
         context = self.context("FR")

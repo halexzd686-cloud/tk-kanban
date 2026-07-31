@@ -5,7 +5,14 @@ from pathlib import Path
 from typing import Any
 
 from _shared import clean_id, clean_string, clean_url, duplicate_headers, fail, load_schema, schema_mapping, usable_headers, utc_now
-from market_adapter import MarketContext, detect_market, normalize_date, parse_localized_number, parse_price_range
+from market_adapter import (
+    MarketContext,
+    detect_market,
+    normalize_date,
+    parse_localized_number,
+    parse_localized_percent,
+    parse_price_range,
+)
 
 
 def inspect_loaded_table(
@@ -53,7 +60,10 @@ def _normalize_value(value: Any, field_type: str, context: MarketContext) -> Any
         return clean_id(value)
     if field_type == "url":
         return clean_url(value)
-    if field_type in {"number", "percent", "percent_signed"}:
+    if field_type in {"percent", "percent_signed"}:
+        parsed = parse_localized_percent(value, context)
+        return "" if parsed is None else round(parsed, 6)
+    if field_type == "number":
         parsed = parse_localized_number(value, context)
         return "" if parsed is None else round(parsed, 6)
     if field_type == "datetime":

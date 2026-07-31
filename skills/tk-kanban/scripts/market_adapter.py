@@ -75,7 +75,10 @@ def _sample_values(rows: Iterable[dict[str, Any]], headers: Iterable[str], limit
         for header in selected:
             value = row.get(header)
             if value not in (None, ""):
-                values.append(str(value))
+                text = str(value)
+                if "%" in text:
+                    continue
+                values.append(text)
                 if len(values) >= limit:
                     return values
     return values
@@ -96,6 +99,42 @@ def _infer_decimal_separator(values: Iterable[str]) -> str | None:
     if comma_decimal == dot_decimal == 0:
         return None
     return "," if comma_decimal > dot_decimal else "."
+
+
+def _infer_value_decimal_separator(
+    text: str,
+    context: MarketContext | None,
+    *,
+    percent: bool = False,
+) -> str | None:
+    """Infer the decimal separator from one value before using table context.
+
+    FastMoss exports may mix comma-decimal prices with dot-decimal revenue and
+    percentages in the same table. A trailing one- or two-digit fraction is
+    therefore stronger evidence than the market-wide separator.
+    """
+    numeric = re.sub(r"[^0-9,.-]", "", text)
+    comma = numeric.rfind(",")
+    dot = numeric.rfind(".")
+    if comma >= 0 and dot >= 0:
+        return "," if comma > dot else "."
+
+    separator = "," if comma >= 0 else ("." if dot >= 0 else None)
+    if separator is None:
+        return None
+    tail = numeric.rsplit(separator, 1)[-1]
+    fractional_digits = len(tail) if tail.isdigit() else 0
+    if 1 <= fractional_digits <= 2:
+        return separator
+    if percent and 1 <= fractional_digits <= 3:
+        return separator
+
+    parts = numeric.lstrip("+-").split(separator)
+    if len(parts) > 2 and all(len(part) == 3 for part in parts[1:]):
+        return None
+    if context and separator == context.decimal_separator:
+        return separator
+    return None
 
 
 def detect_market(
@@ -161,7 +200,12 @@ def detect_market(
     )
 
 
-def parse_localized_number(value: Any, context: MarketContext | None = None) -> float | None:
+def parse_localized_number(
+    value: Any,
+    context: MarketContext | None = None,
+    *,
+    percent: bool = False,
+) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -170,19 +214,20 @@ def parse_localized_number(value: Any, context: MarketContext | None = None) -> 
     if not text or text.casefold() in {"nan", "none", "n/a", "-", "--"}:
         return None
 
-    decimal = context.decimal_separator if context else _infer_decimal_separator([text]) or "."
     text = text.replace("\u00a0", " ").replace("\u202f", " ")
+    decimal = _infer_value_decimal_separator(text, context, percent=percent)
     text = re.sub(r"(?:USD|EUR|GBP|JPY|CNY|RMB)", "", text, flags=re.I)
     for symbol in CURRENCY_SYMBOLS:
         text = text.replace(symbol, "")
     text = text.replace("%", "").replace("'", "").strip()
 
-    group_separators = context.group_separators if context else ((",", " ") if decimal == "." else (".", " "))
-    for separator in group_separators:
-        if separator and separator != decimal:
+    for separator in (",", ".", " "):
+        if separator != decimal:
             text = text.replace(separator, "")
-    if decimal != ".":
-        text = text.replace(decimal, ".")
+    if decimal:
+        before, separator, after = text.rpartition(decimal)
+        if separator:
+            text = before.replace(decimal, "") + "." + after
 
     match = re.search(r"([-+]?\d+(?:\.\d+)?)\s*([kKmMbB万亿]?)", text)
     if not match:
@@ -190,6 +235,10 @@ def parse_localized_number(value: Any, context: MarketContext | None = None) -> 
     number = float(match.group(1))
     unit = match.group(2).casefold()
     return number * UNIT_MULTIPLIERS.get(unit, 1)
+
+
+def parse_localized_percent(value: Any, context: MarketContext | None = None) -> float | None:
+    return parse_localized_number(value, context, percent=True)
 
 
 def parse_price_range(value: Any, context: MarketContext | None = None) -> tuple[float | None, float | None]:
