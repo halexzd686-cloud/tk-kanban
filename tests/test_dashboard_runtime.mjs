@@ -156,7 +156,9 @@ function createRuntime(options = {}) {
   }];
   const products = options.products || defaultProducts;
   const model = {
+    schema_version: options.schemaVersion || 1,
     locale: options.locale,
+    market: options.market,
     kpis: {
       product_count: products.length,
       total_sales: products.reduce((sum, product) => sum + Number(product.sales || 0), 0),
@@ -173,7 +175,7 @@ function createRuntime(options = {}) {
     products,
     category_summary: [{ name: "Test", revenue: 100 }],
     price_distribution: [{ label: "$0-$20", product_count: 1 }],
-    top_opportunities: products,
+    ...(options.omitTopRankings ? {} : { top_opportunities: products }),
     insights: {
       executive_summary: "Summary.",
       opportunities: ["Opportunity A.", "Opportunity B."],
@@ -324,4 +326,22 @@ test("exports the complete filtered dataset in the selected stable sort order", 
     runtime.getExportedCsv().split("\r\n").slice(1).map(line => line.split(",")[0]),
     ["Missing", "Beta", "Alpha"],
   );
+});
+
+
+test("derives opportunity rankings from schema v2 products and formats source currency", () => {
+  const products = [
+    { product_name: "Second", product_id: "2", shop_name: "Shop", category: "Test", price: 20, sales: 2, sales_growth: 5, revenue: 200, commission_rate: 10, opportunity_score: 70 },
+    { product_name: "First", product_id: "1", shop_name: "Shop", category: "Test", price_min: 17.2, price_max: 22.5, price: 19.85, price_basis: "range_midpoint", sales: 3, sales_growth: 10, revenue: 300, commission_rate: 20, opportunity_score: 90 },
+  ];
+  const runtime = createRuntime({
+    schemaVersion: 2,
+    omitTopRankings: true,
+    market: { currency: "EUR" },
+    products,
+  });
+  assert.match(runtime.elements.get("hero-revenue").textContent, /€|EUR/);
+  assert.match(visibleText(runtime.elements.get("opportunity-focus")), /First/);
+  assert.equal(runtime.elements.get("opportunity-list").children.length, 1);
+  assert.match(visibleText(runtime.elements.get("product-body")), /€17\.20–€22\.50|17,20\s*€–22,50\s*€/);
 });

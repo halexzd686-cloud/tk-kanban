@@ -75,6 +75,88 @@ class SkillRepositoryTests(unittest.TestCase):
 
 
 class DashboardPipelineTests(unittest.TestCase):
+    def test_one_pass_builder_emits_single_file_market_aware_dashboard(self) -> None:
+        scripts = active_skill() / "scripts"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "fr-products.csv"
+            dashboard_dir = root / "delivery"
+            output = dashboard_dir / "index.html"
+            source.write_text(
+                "\n".join([
+                    "product_name;price;country;sales;revenue;sales_growth;commission_rate;category;shop_name",
+                    "Produit A;€17,20;FR;1,2K;€20.640,00;10%;12,5%;Maison;Boutique A",
+                    "Produit B;€17,20–€22,50;FR;800;€15.880,00;-5%;10%;Maison;Boutique B",
+                ]),
+                encoding="utf-8-sig",
+            )
+
+            build = subprocess.run(
+                [sys.executable, str(scripts / "build_dashboard.py"), str(source), "--output", str(output)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            result = json.loads(build.stdout)
+            self.assertEqual(result["source_reads"], 1)
+            self.assertEqual(result["asset_mode"], "inline")
+            self.assertEqual(result["market"]["currency"], "EUR")
+            self.assertEqual({path.name for path in dashboard_dir.iterdir()}, {"index.html"})
+
+            html = output.read_text(encoding="utf-8")
+            self.assertIn("<style>", html)
+            self.assertNotIn('href="styles.css"', html)
+            self.assertNotIn('src="app.js"', html)
+            match = re.search(r'<script id="dashboard-data" type="application/json">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(match)
+            model = json.loads(match.group(1))
+            self.assertEqual(model["schema_version"], 2)
+            self.assertEqual(model["market"]["currency"], "EUR")
+            self.assertEqual(model["products"][0]["price"], 17.2)
+            self.assertEqual(model["products"][1]["price_basis"], "range_midpoint")
+            self.assertNotIn("top_opportunities", model)
+            self.assertFalse(model["insights"]["executive_summary"])
+
+            validate = subprocess.run(
+                [sys.executable, str(scripts / "validate_dashboard.py"), str(output)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
+            self.assertEqual(json.loads(validate.stdout)["asset_mode"], "inline")
+
+    def test_one_pass_builder_writes_intermediates_only_in_debug_mode(self) -> None:
+        scripts = active_skill() / "scripts"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "products.csv"
+            output = root / "delivery" / "index.html"
+            debug = root / "debug"
+            brief = root / "analysis-brief.json"
+            source.write_text(
+                "product_name,price,country,sales,revenue\nA,$10.00,US,2,$20.00",
+                encoding="utf-8-sig",
+            )
+            build = subprocess.run(
+                [
+                    sys.executable, str(scripts / "build_dashboard.py"), str(source),
+                    "--output", str(output), "--debug-dir", str(debug), "--analysis-brief", str(brief),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            self.assertEqual(
+                {path.name for path in debug.iterdir()},
+                {"inspection.json", "normalization-report.json", "normalized.csv", "dashboard-model.json"},
+            )
+            brief_payload = json.loads(brief.read_text(encoding="utf-8"))
+            self.assertIn("representative_products", brief_payload)
+            self.assertNotIn("products", brief_payload)
+
     def test_metrics_emit_structured_quality_warnings(self) -> None:
         scripts = active_skill() / "scripts"
         with tempfile.TemporaryDirectory() as temp_dir:

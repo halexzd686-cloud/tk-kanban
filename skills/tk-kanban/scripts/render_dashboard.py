@@ -47,23 +47,18 @@ def normalize_locale(value: Any) -> str:
     raise AssertionError("fail() must exit")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Render the offline tk-kanban HTML dashboard.")
-    parser.add_argument("--model", required=True, help="dashboard-model.json path")
-    parser.add_argument("--insights", help="Optional agent-authored insights.json path")
-    parser.add_argument("--locale", help="Dashboard locale: zh-CN (default) or en-US")
-    parser.add_argument("--output-dir", required=True, help="Dashboard output directory")
-    args = parser.parse_args()
-
-    model_path = Path(args.model).expanduser().resolve()
-    model = load_json(model_path)
-    if args.insights:
-        model["insights"] = validate_insights(load_json(Path(args.insights).expanduser().resolve()))
-    else:
-        model["insights"] = validate_insights(model.get("insights", {}))
-    model["locale"] = normalize_locale(args.locale or model.get("locale"))
+def render_dashboard_model(
+    model: dict[str, Any],
+    output: Path,
+    *,
+    insights: dict[str, Any] | None = None,
+    locale: str | None = None,
+    asset_mode: str = "inline",
+) -> dict[str, Any]:
+    model = dict(model)
+    model["insights"] = validate_insights(insights if insights is not None else model.get("insights", {}))
+    model["locale"] = normalize_locale(locale or model.get("locale"))
     model["rendered_at"] = utc_now()
-
     template_dir = skill_root() / "assets" / "static-dashboard"
     required = [template_dir / name for name in ("index.html", "app.js", "styles.css")]
     for path in required:
@@ -77,13 +72,45 @@ def main() -> None:
     embedded = json.dumps(model, ensure_ascii=False, separators=(",", ":"))
     embedded = embedded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     html = html.replace(token, embedded)
+    html = html.replace('<html lang="zh-CN">', f'<html lang="{model["locale"]}">', 1)
 
-    output_dir = Path(args.output_dir).expanduser().resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "index.html").write_text(html, encoding="utf-8")
-    (output_dir / "app.js").write_text(required[1].read_text(encoding="utf-8"), encoding="utf-8")
-    (output_dir / "styles.css").write_text(required[2].read_text(encoding="utf-8"), encoding="utf-8")
-    emit({"status": "ok", "output_dir": str(output_dir), "index": str(output_dir / "index.html"), "product_count": len(model.get("products", []))})
+    output = output.expanduser().resolve()
+    if asset_mode == "inline":
+        css = required[2].read_text(encoding="utf-8").replace("</style", "<\\/style")
+        js = required[1].read_text(encoding="utf-8").replace("</script", "<\\/script")
+        html = html.replace('<link rel="stylesheet" href="styles.css">', f"<style>\n{css}\n</style>", 1)
+        html = html.replace('<script src="app.js"></script>', f"<script>\n{js}\n</script>", 1)
+        index_path = output if output.suffix.lower() == ".html" else output / "index.html"
+        index_path.parent.mkdir(parents=True, exist_ok=True)
+        index_path.write_text(html, encoding="utf-8")
+        return {"status": "ok", "asset_mode": "inline", "index": str(index_path), "product_count": len(model.get("products", []))}
+    if asset_mode != "external":
+        fail(f"Unsupported asset mode: {asset_mode}", 3)
+    output.mkdir(parents=True, exist_ok=True)
+    index_path = output / "index.html"
+    index_path.write_text(html, encoding="utf-8")
+    (output / "app.js").write_text(required[1].read_text(encoding="utf-8"), encoding="utf-8")
+    (output / "styles.css").write_text(required[2].read_text(encoding="utf-8"), encoding="utf-8")
+    return {"status": "ok", "asset_mode": "external", "output_dir": str(output), "index": str(index_path), "product_count": len(model.get("products", []))}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Render the offline tk-kanban HTML dashboard.")
+    parser.add_argument("--model", required=True, help="dashboard-model.json path")
+    parser.add_argument("--insights", help="Optional agent-authored insights.json path")
+    parser.add_argument("--locale", help="Dashboard locale: zh-CN (default) or en-US")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--output", help="Self-contained HTML output path")
+    target.add_argument("--output-dir", help="Legacy three-file dashboard directory")
+    parser.add_argument("--asset-mode", choices=("inline", "external"), help="Override asset packaging mode")
+    args = parser.parse_args()
+
+    model = load_json(Path(args.model).expanduser().resolve())
+    insights = load_json(Path(args.insights).expanduser().resolve()) if args.insights else None
+    mode = args.asset_mode or ("inline" if args.output else "external")
+    destination = Path(args.output or args.output_dir)
+    result = render_dashboard_model(model, destination, insights=insights, locale=args.locale, asset_mode=mode)
+    emit(result)
 
 
 if __name__ == "__main__":

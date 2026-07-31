@@ -43,27 +43,32 @@ REQUIRED_DOM_IDS = (
 )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Validate a generated tk-kanban dashboard.")
-    parser.add_argument("dashboard", help="Generated dashboard directory")
-    args = parser.parse_args()
-
-    root = Path(args.dashboard).expanduser().resolve()
+def validate_dashboard_path(target: Path) -> dict[str, object]:
+    root = target.expanduser().resolve()
     errors: list[str] = []
     warnings: list[str] = []
-    files = {name: root / name for name in ("index.html", "app.js", "styles.css")}
+    inline = root.is_file()
+    index_path = root if inline else root / "index.html"
+    files = {"index.html": index_path}
+    if not inline:
+        files.update({name: root / name for name in ("app.js", "styles.css")})
     for name, path in files.items():
-        if not path.is_file():
-            errors.append(f"Missing {name}")
-        elif path.stat().st_size < 100:
-            errors.append(f"{name} is unexpectedly small")
+        if not path.is_file(): errors.append(f"Missing {name}")
+        elif path.stat().st_size < 100: errors.append(f"{name} is unexpectedly small")
     if errors:
-        emit({"status": "failed", "dashboard": str(root), "errors": errors, "warnings": warnings})
-        raise SystemExit(4)
+        return {"status": "failed", "dashboard": str(root), "errors": errors, "warnings": warnings}
 
-    html = files["index.html"].read_text(encoding="utf-8")
-    js = files["app.js"].read_text(encoding="utf-8")
-    css = files["styles.css"].read_text(encoding="utf-8")
+    html = index_path.read_text(encoding="utf-8")
+    if inline:
+        styles = re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.S | re.I)
+        scripts = re.findall(r'<script(?![^>]*type=["\']application/json["\'])[^>]*>(.*?)</script>', html, flags=re.S | re.I)
+        css = "\n".join(styles)
+        js = "\n".join(scripts)
+        if not css: errors.append("Embedded stylesheet was not found")
+        if not js: errors.append("Embedded dashboard runtime was not found")
+    else:
+        js = files["app.js"].read_text(encoding="utf-8")
+        css = files["styles.css"].read_text(encoding="utf-8")
     if "__DASHBOARD_JSON__" in html:
         errors.append("Unresolved dashboard data token")
     if re.search(r"<(?:script|link)[^>]+(?:src|href)=[\"']https?://", html, flags=re.I):
@@ -72,9 +77,12 @@ def main() -> None:
         errors.append("fetch() is not allowed in an offline dashboard")
     if re.search(r"deepseek|openai", html + js + css, flags=re.I):
         errors.append("External model branding or integration detected")
-    for reference in ("app.js", "styles.css"):
-        if reference not in html:
-            errors.append(f"index.html does not reference {reference}")
+    if inline:
+        if re.search(r'<(?:script|link)[^>]+(?:src|href)=["\'](?:app\.js|styles\.css)["\']', html, flags=re.I):
+            errors.append("Inline dashboard still references external assets")
+    else:
+        for reference in ("app.js", "styles.css"):
+            if reference not in html: errors.append(f"index.html does not reference {reference}")
     # --- DOM contract validation: every JS element reference must exist in HTML ---
     js_id_refs = set()
     for m in re.finditer(r'\bgetElementById\s*\(\s*["\']([^"\']+)["\']', js):
@@ -109,14 +117,24 @@ def main() -> None:
         expected = model.get("kpis", {}).get("product_count")
         if isinstance(products, list) and expected != len(products):
             errors.append("KPI product count does not match embedded products")
-        insights = model.get("insights", {})
-        if not insights.get("executive_summary"):
-            warnings.append("Agent executive summary is empty")
+        if model.get("schema_version") == 2:
+            duplicated = [key for key in ("top_opportunities", "top_sales", "rising_products", "declining_products") if key in model]
+            if duplicated: errors.append(f"Schema v2 duplicates product rankings: {', '.join(duplicated)}")
+            market = model.get("market", {})
+            if not isinstance(market, dict) or not re.fullmatch(r"[A-Z]{3}", str(market.get("currency", ""))):
+                errors.append("Schema v2 market currency is missing or invalid")
 
     status = "passed" if not errors else "failed"
-    emit({"status": status, "dashboard": str(root), "errors": errors, "warnings": warnings, "product_count": len(model.get("products", [])) if model else 0})
-    if errors:
-        raise SystemExit(4)
+    return {"status": status, "dashboard": str(root), "asset_mode": "inline" if inline else "external", "errors": errors, "warnings": warnings, "product_count": len(model.get("products", [])) if model else 0}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Validate a generated tk-kanban dashboard.")
+    parser.add_argument("dashboard", help="Generated index.html or legacy dashboard directory")
+    args = parser.parse_args()
+    result = validate_dashboard_path(Path(args.dashboard))
+    emit(result)
+    if result["status"] != "passed": raise SystemExit(4)
 
 
 if __name__ == "__main__":

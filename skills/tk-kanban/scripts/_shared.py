@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, NoReturn
 
+from market_adapter import parse_localized_number
+
 
 SUPPORTED_SUFFIXES = {".csv", ".xlsx"}
 GENERATED_MARKERS = ("normalized", "cleaned", "dashboard-model", "inspection", "normalization-report")
@@ -112,17 +114,30 @@ def read_xlsx(path: Path) -> tuple[list[str], list[dict[str, Any]], dict[str, An
         fail("XLSX support requires openpyxl", 2, source=str(path), dependency="openpyxl")
     workbook = load_workbook(path, read_only=True, data_only=True)
     sheet = workbook.active
-    iterator = sheet.iter_rows(values_only=True)
+    iterator = sheet.iter_rows()
     try:
         first = next(iterator)
     except StopIteration:
         fail("The XLSX worksheet is empty", 2, source=str(path))
-    headers = [normalize_header(value) for value in first]
+    headers = [normalize_header(cell.value) for cell in first]
     rows = []
-    for raw in iterator:
+    for cells in iterator:
+        raw = []
+        for cell in cells:
+            value = cell.value
+            number_format = str(cell.number_format or "")
+            if isinstance(value, (int, float)) and "%" in number_format:
+                value = f"{value * 100}%"
+            elif isinstance(value, (int, float)):
+                symbol = next((item for item in ("€", "£", "$", "¥", "￥") if item in number_format), "")
+                if symbol:
+                    value = f"{symbol}{value}"
+            raw.append(value)
         row = {headers[index]: raw[index] if index < len(raw) else "" for index in range(len(headers))}
         rows.append(row)
-    return headers, rows, {"encoding": None, "delimiter": None, "sheet": sheet.title}
+    sheet_title = sheet.title
+    workbook.close()
+    return headers, rows, {"encoding": None, "delimiter": None, "sheet": sheet_title}
 
 
 def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
@@ -153,24 +168,8 @@ def schema_mapping(headers: Iterable[str], overrides: dict[str, str] | None = No
     return mapping, [field for field in required if field not in mapping]
 
 
-UNIT_MULTIPLIERS = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000, "万": 10_000, "亿": 100_000_000}
-
-
 def parse_number(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return None if isinstance(value, float) and math.isnan(value) else float(value)
-    text = str(value).strip()
-    if not text or text.casefold() in {"nan", "none", "n/a", "-", "--"}:
-        return None
-    text = text.replace(",", "").replace("￥", "").replace("¥", "").replace("$", "").replace("€", "").replace("£", "")
-    match = re.search(r"([-+]?\d+(?:\.\d+)?)\s*([kKmMbB万亿]?)", text)
-    if not match:
-        return None
-    number = float(match.group(1))
-    unit = match.group(2).casefold()
-    return number * UNIT_MULTIPLIERS.get(unit, 1)
+    return parse_localized_number(value)
 
 
 def parse_percent(value: Any) -> float | None:

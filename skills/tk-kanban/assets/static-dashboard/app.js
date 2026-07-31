@@ -15,6 +15,7 @@
       partialField: (label, count) => `${label}缺失 ${count} 条`,
       rankingNote: "排名按可用值计算。",
       legacyPartial: "部分字段存在缺失；排名按可用值计算。",
+      priceRange: count => `${count} 条价格范围按区间中点参与汇总。`,
     },
     "en-US": {
       qualityPrefix: "Data notes: ",
@@ -26,11 +27,14 @@
       partialField: (label, count) => `${label} is missing in ${count} ${count === 1 ? "row" : "rows"}`,
       rankingNote: "Rankings use available values only.",
       legacyPartial: "Some fields are partially missing; rankings use available values only.",
+      priceRange: count => `${count} price ${count === 1 ? "range uses" : "ranges use"} the midpoint for aggregates.`,
     },
   }[locale];
+  const market = model.market && typeof model.market === "object" ? model.market : {};
+  const currencyCode = /^[A-Z]{3}$/.test(String(market.currency || "")) ? String(market.currency) : "USD";
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-  const compactCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
+  const currency = new Intl.NumberFormat(locale, { style: "currency", currency: currencyCode, maximumFractionDigits: currencyCode === "JPY" ? 0 : 2 });
+  const compactCurrency = new Intl.NumberFormat(locale, { style: "currency", currency: currencyCode, notation: "compact", maximumFractionDigits: 2 });
   const SVG_NS = "http://www.w3.org/2000/svg";
   const PIE_COLORS = ["#0d574e", "#166f63", "#6d9f96", "#9dc1b9", "#d1e2dd"];
   const NUMERIC_SORT_FIELDS = new Set(["price", "sales", "sales_growth", "revenue", "commission_rate", "opportunity_score"]);
@@ -56,6 +60,9 @@
   const money = value => finite(value) ? currency.format(Number(value)) : "—";
   const pct = value => finite(value) ? `${Number(value) > 0 ? "+" : ""}${number.format(Number(value))}%` : "—";
   const text = value => value === null || value === undefined || value === "" ? "—" : String(value);
+  const productPrice = product => product?.price_basis === "range_midpoint" && finite(product.price_min) && finite(product.price_max)
+    ? `${money(product.price_min)}–${money(product.price_max)}`
+    : money(product?.price);
   const safeUrl = value => /^https?:\/\//i.test(String(value || "")) ? String(value) : "";
 
   function formatQualityWarning(warning) {
@@ -69,6 +76,7 @@
       return warning;
     }
     if (!warning || typeof warning !== "object") return "";
+    if (warning.code === "price_range_midpoint") return copy.priceRange(Number(warning.count) || 0);
     const fields = Array.isArray(warning.fields) ? warning.fields : [];
     const formatter = warning.code === "missing_fields" ? copy.missingField : copy.partialField;
     const details = fields.map(item => {
@@ -255,7 +263,10 @@
     ];
   }
 
-  const opportunities = (Array.isArray(model.top_opportunities) ? model.top_opportunities : []).slice(0, 6);
+  const opportunities = (Array.isArray(model.top_opportunities) ? model.top_opportunities : products)
+    .filter(product => finite(product.opportunity_score))
+    .sort((a, b) => Number(b.opportunity_score) - Number(a.opportunity_score))
+    .slice(0, 6);
 
   function renderOpportunity(selectedIndex = 0) {
     if (!opportunities.length) {
@@ -348,7 +359,7 @@
         const detail = el("span"); detail.append(el("div", "product-name", text(product.product_name)), el("div", "product-id", text(product.product_id)));
         primary.append(el("span", "product-index", String(start + index + 1).padStart(3, "0")), detail); productCell.append(primary);
         const growthClass = finite(product.sales_growth) && Number(product.sales_growth) < 0 ? "numeric negative" : "numeric positive";
-        row.append(productCell, dataCell(text(product.shop_name), "field-shop", "shop"), dataCell(text(product.category)), dataCell(money(product.price), "numeric"), dataCell(fmt(product.sales), "numeric"), dataCell(pct(product.sales_growth), growthClass), dataCell(money(product.revenue), "numeric field-revenue", "revenue"), dataCell(finite(product.commission_rate) ? `${fmt(product.commission_rate)}%` : "—", `numeric field-commission${finite(product.commission_rate) ? "" : " missing"}`, "commission"), dataCell(fmt(product.opportunity_score), "numeric score-cell"), linkCell(product));
+        row.append(productCell, dataCell(text(product.shop_name), "field-shop", "shop"), dataCell(text(product.category)), dataCell(productPrice(product), "numeric"), dataCell(fmt(product.sales), "numeric"), dataCell(pct(product.sales_growth), growthClass), dataCell(money(product.revenue), "numeric field-revenue", "revenue"), dataCell(finite(product.commission_rate) ? `${fmt(product.commission_rate)}%` : "—", `numeric field-commission${finite(product.commission_rate) ? "" : " missing"}`, "commission"), dataCell(fmt(product.opportunity_score), "numeric score-cell"), linkCell(product));
         elements.body.append(row);
       });
     }
@@ -372,7 +383,7 @@
 
   function downloadCsv() {
     const rows = getFiltered();
-    const fields = ["product_name", "product_id", "shop_name", "category", "price", "sales", "sales_growth", "revenue", "commission_rate", "opportunity_score", "fastmoss_url", "tiktok_url"];
+    const fields = ["product_name", "product_id", "shop_name", "category", "price", "price_min", "price_max", "price_basis", "sales", "sales_growth", "revenue", "commission_rate", "opportunity_score", "fastmoss_url", "tiktok_url"];
     const lines = [fields.join(","), ...rows.map(row => fields.map(field => csvEscape(row[field])).join(","))];
     const url = URL.createObjectURL(new Blob(["\ufeff", lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "tk-kanban-filtered.csv"; anchor.click(); URL.revokeObjectURL(url); showToast(`已导出 ${rows.length} 条筛选结果`);
