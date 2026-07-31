@@ -2,9 +2,9 @@
 
 Read this file before writing `insights.json` or changing the rendered dashboard sections.
 
-## Intermediate artifacts
+## Default and debug artifacts
 
-The workflow creates four evidence artifacts before rendering:
+The default one-pass workflow creates only `index.html`. With `--debug-dir`, it additionally creates four evidence artifacts:
 
 - `inspection.json`: source format, mapped columns, warnings, and samples.
 - `normalized.csv`: canonical product rows.
@@ -13,7 +13,7 @@ The workflow creates four evidence artifacts before rendering:
 
 ## Data-quality warning contract
 
-`dashboard-model.json` stores warning codes and counts, never display-language
+Schema v2 `dashboard-model.json` stores warning codes and counts, never display-language
 sentences. The renderer translates them according to `locale` (`zh-CN` by
 default; `en-US` when explicitly requested).
 
@@ -42,6 +42,19 @@ Supported warning codes are `missing_fields` and `partial_fields`.
 opportunity ranking; dimension fields such as `category` must not be described
 as metrics or ranking factors.
 
+`price_range_midpoint` records the number of source price ranges represented by
+`price_min`, `price_max`, and a midpoint `price` used for aggregates.
+
+## Model v2 product contract
+
+- `products` is the only complete product collection.
+- Do not serialize `top_opportunities`, `top_sales`, `rising_products`, or
+  `declining_products`; the browser derives them from `products`.
+- `market` records detected country, locale, ISO currency, separators, and the
+  detection source.
+- Currency values stay in the source currency. No exchange-rate conversion is
+  implicit.
+
 ## Agent insight contract
 
 Write UTF-8 JSON with exactly these top-level fields:
@@ -67,14 +80,12 @@ Requirements:
 
 ## Rendered output
 
-`render_dashboard.py` copies the bundled `app.js` and `styles.css`, injects the
-full model and normalized locale into the template, and writes:
+The one-pass builder injects the full model, CSS, JavaScript, and normalized
+locale into the template and writes:
 
 ```text
 dashboard/
-├── index.html
-├── app.js
-└── styles.css
+└── index.html
 ```
 
 The final webpage must work through `file://` and must not load remote scripts or stylesheets.

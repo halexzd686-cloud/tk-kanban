@@ -21,12 +21,12 @@
 ## 为什么选择 TK Kanban
 
 TK Kanban 不是通用 BI 平台，也不是依赖在线服务的报表生成器。它是一套可安装的
-Agent Skill：让 Agent 按照明确、可审计的管线处理跨境商品导出，并交付一个可以直接
-双击打开的看板目录。
+Agent Skill：让 Agent 按照明确、可审计的单次读取管线处理跨境商品导出，并交付一个可以直接
+双击打开的自包含 HTML 看板。
 
 | 能力 | 说明 |
 | --- | --- |
-| 自动适配导出表 | 检查列名、编码和数据质量，兼容 TikTok Shop、FastMoss、Amazon、Shopee 及相似 CSV/XLSX |
+| 自动适配导出表 | 检查列名、编码、市场、币种和数字格式，兼容 TikTok Shop、FastMoss、Amazon、Shopee 及相似 CSV/XLSX |
 | 确定性指标 | 销售额、销量、增长率与机会指数由本地脚本计算，计算口径透明 |
 | 证据驱动洞察 | Agent 基于已生成的数据模型撰写摘要、机会、风险与行动建议 |
 | 完全离线交付 | 输出原生 HTML、CSS 和 JavaScript，不依赖服务端、CDN 或远程 API |
@@ -74,38 +74,36 @@ npx skills add halexzd686-cloud/tk-kanban
 
 ```text
 dashboard/
-├── index.html
-├── app.js
-└── styles.css
+└── index.html
 ```
 
-直接打开 `index.html` 即可浏览和分享，无需启动服务器。
+`index.html` 已内嵌数据、样式和脚本，直接打开即可浏览和分享，无需启动服务器。检查报告、
+规范化 CSV 和模型 JSON 只在调试模式下生成。
 
 ## 工作原理
 
 ```mermaid
 flowchart LR
-    A["CSV / XLSX"] --> B["检查来源"]
-    B --> C["规范化商品数据"]
-    C --> D["计算指标与机会指数"]
-    D --> E["Agent 生成经营洞察"]
-    E --> F["渲染静态看板"]
-    F --> G["完整性校验"]
+    A["CSV / XLSX"] --> B["读取一次并识别市场格式"]
+    B --> C["内存规范化与指标计算"]
+    C --> D["渲染单文件看板"]
+    D --> E["完整性校验"]
+    C -. 可选增强 .-> F["紧凑分析摘要与 Agent 洞察"]
 ```
 
 | 阶段 | 脚本 / 产物 | 责任 |
 | --- | --- | --- |
-| 来源检查 | `inspect_source.py` | 识别文件格式、列映射和阻断问题 |
-| 数据规范化 | `normalize_products.py` | 生成规范化 CSV 与处理报告 |
-| 指标建模 | `build_dashboard_metrics.py` | 生成 `dashboard-model.json` |
-| 洞察生成 | Agent + `insights.json` | 形成可追溯的摘要、机会、风险和行动 |
-| 页面渲染 | `render_dashboard.py` | 生成离线仪表盘三件套 |
-| 交付校验 | `validate_dashboard.py` | 检查文件完整性、数据嵌入和离线约束 |
+| 默认构建 | `build_dashboard.py` | 单次读取、市场适配、内存规范化、指标、渲染和校验 |
+| 市场适配 | `market_adapter.py` | 识别国家、币种、小数/千分位、单位、日期和价格范围 |
+| 可选洞察 | Agent + 紧凑 analysis brief | 形成可追溯的摘要、机会、风险和行动 |
+| 调试工具 | 原 inspect/normalize/metrics/render 脚本 | 按需生成中间产物或排查单个阶段 |
 
 ## 设计原则
 
 - **唯一来源**：仓库只维护 `skills/tk-kanban`，不并行维护 `.agents` 或 `.claude` 副本。
 - **先建模，后表达**：脚本负责确定性计算，Agent 负责基于证据的解释。
+- **快路径优先**：默认读取一次源表并只交付一个 HTML；中间文件和 Agent 洞察按需启用。
+- **尊重来源市场**：保留源币种，不隐式换汇；歧义格式允许显式覆盖。
 - **修复模板，不修补产物**：发现页面缺陷时修改 Skill 内的模板或脚本，再重新渲染。
 - **不编造缺失信息**：不推断未提供的历史趋势、市场规模、因果关系或经营口径。
 - **离线优先**：看板不发起远程请求，也不要求用户安装前端依赖。
@@ -133,7 +131,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 node --test tests/test_dashboard_runtime.mjs
 ```
 
-脚本仅依赖 Python 标准库；前端运行时测试仅依赖 Node.js 内置测试能力。
+CSV 快路径仅依赖 Python 标准库；XLSX 支持需要 `openpyxl`。前端运行时测试仅依赖 Node.js 内置测试能力。
 
 ## 运行要求
 

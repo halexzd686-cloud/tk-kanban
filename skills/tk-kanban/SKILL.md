@@ -5,38 +5,45 @@ description: Build a portable static HTML dashboard from cross-border e-commerce
 
 # TK Kanban
 
-Generate a complete cross-border e-commerce dashboard. Treat table adaptation as an internal step; the default deliverable is a validated static webpage.
+Generate a complete cross-border e-commerce dashboard through the one-pass fast path. Treat source adaptation, normalization, metrics, rendering, and validation as internal steps; the default deliverable is one validated `index.html`.
 
 ## Core workflow
 
 1. Locate the requested CSV/XLSX file. When the user supplies a directory, select the newest supported source file case-insensitively and exclude generated outputs.
-2. Run `scripts/inspect_source.py` and review its JSON result. Do not continue when `status` is `blocked`.
-3. Run `scripts/normalize_products.py`. Preserve the source file and write a new normalized CSV.
-4. Run `scripts/build_dashboard_metrics.py` to create `dashboard-model.json`.
-5. Read `dashboard-model.json`, then write a concise `insights.json` that follows `references/dashboard-contract.md` and `references/analysis-guidelines.md`.
-6. Run `scripts/render_dashboard.py` with the model and insights. Always render the bundled static HTML template unless the user explicitly requests another output format.
-7. Run `scripts/validate_dashboard.py`. If validation fails, repair the bundled template or scripts and re-render the dashboard.
-8. Return a link to the generated `index.html` and summarize the strongest evidence, data limitations, and files created.
+2. Run `scripts/build_dashboard.py` once. It reads the source once, detects market formats, normalizes in memory, builds metrics, renders a self-contained HTML file, and validates it.
+3. Review the command JSON. Do not continue when source inspection or final validation fails.
+4. Return the generated `index.html` and summarize the strongest deterministic evidence and data limitations.
+5. Generate Agent-authored insights only when the user asks for analysis or when the decision goal materially benefits from it. Use `--analysis-brief` to create a compact evidence file, write `insights.json`, then rerun with `--insights`.
 
 ## Command pattern
 
 Use the active Python interpreter. Pass explicit paths; do not rely on the current working directory.
 
 ```text
-python scripts/inspect_source.py INPUT --output INSPECTION_JSON
-python scripts/normalize_products.py INPUT --output NORMALIZED_CSV --report NORMALIZATION_JSON
-python scripts/build_dashboard_metrics.py NORMALIZED_CSV --output DASHBOARD_MODEL_JSON
-python scripts/render_dashboard.py --model DASHBOARD_MODEL_JSON --insights INSIGHTS_JSON [--locale zh-CN|en-US] --output-dir DASHBOARD_DIR
-python scripts/validate_dashboard.py DASHBOARD_DIR
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html
 ```
 
-All scripts emit machine-readable JSON to stdout. Treat a nonzero exit code as a failed stage.
+Debug artifacts are opt-in:
+
+```text
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --debug-dir DEBUG_DIR
+```
+
+Enhanced insight mode is opt-in:
+
+```text
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --analysis-brief ANALYSIS_BRIEF_JSON
+# Write INSIGHTS_JSON from the compact brief, then:
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --insights INSIGHTS_JSON
+```
+
+Use `--country`, `--currency`, or `--source-locale` when automatic market detection is ambiguous. All scripts emit machine-readable JSON to stdout. Treat a nonzero exit code as a failed stage. The older inspect/normalize/metrics/render commands remain available for debugging during the compatibility period, but they are not the default workflow.
 
 ## Agent analysis
 
-Generate insights with the current agent by default. If subagents are available and the dataset or comparison is complex, delegate only the interpretive analysis stage:
+Generate insights only for the enhanced path. Use the compact analysis brief rather than the complete product model. If subagents are available and the dataset or comparison is complex, delegate only the interpretive analysis stage:
 
-- Give the subagent `dashboard-model.json`, `references/analysis-guidelines.md`, and the user's decision goal.
+- Give the subagent the compact analysis brief, `references/analysis-guidelines.md`, and the user's decision goal.
 - Ask for an `insights.json` matching the documented contract.
 - Do not provide expected conclusions.
 - Validate every returned claim against the model before rendering.
@@ -50,6 +57,7 @@ Never call DeepSeek, OpenAI, or another model API from bundled scripts. The exec
 - Read `references/analysis-guidelines.md` before writing business conclusions or delegating analysis.
 - Read `references/opportunity-score.md` when explaining, changing, or auditing the opportunity ranking.
 - Read `references/fastmoss-format.md` only for FastMoss/TikTok exports, column-mapping failures, encoding issues, or unexpected blank columns.
+- Read `references/market-adaptation.md` when market detection is ambiguous or when adding a new locale, currency, date, unit, or price-range format.
 - Read `references/historical-comparison.md` only when two or more dated snapshots are available and the user requests trend analysis.
 
 ## Safety and quality rules
@@ -61,19 +69,19 @@ Never call DeepSeek, OpenAI, or another model API from bundled scripts. The exec
 - Label deterministic ranking as `机会指数`, not `AI评分`.
 - Surface missing fields and data-quality limitations in the dashboard.
 - Keep data-quality warnings language-neutral in the model. The renderer defaults to `zh-CN`; use `--locale en-US` only when the user requests an English dashboard.
+- Preserve source currency; never perform an implicit exchange-rate conversion.
+- Represent price ranges with `price_min` and `price_max`; use the labeled midpoint only for aggregate calculations.
 - Do not expose API keys, tokens, credentials, or unrelated local files.
 - Keep the final dashboard offline-capable: no CDN, remote script, package installation, `fetch()` call, or running server.
 - Use UTF-8 for JSON/HTML and UTF-8 with BOM for generated CSV files.
 
 ## Output contract
 
-Produce a dashboard directory containing:
+Produce one self-contained file by default:
 
 ```text
 dashboard/
-├── index.html
-├── app.js
-└── styles.css
+└── index.html
 ```
 
-The renderer embeds the dashboard JSON inside `index.html`, so opening the file directly must work. Keep intermediate inspection, normalized CSV, model, and insight files beside the dashboard or in a clearly named work directory.
+The renderer embeds the model, CSS, and JavaScript inside `index.html`, so opening the file directly must work. Inspection JSON, normalized CSV, model JSON, and normalization reports are generated only with `--debug-dir`. Use `--asset-mode external` only for template development or legacy compatibility.
