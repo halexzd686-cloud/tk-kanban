@@ -114,9 +114,10 @@ function createRuntime(options = {}) {
     "page-size", "result-count", "table-summary", "page-label", "prev-page", "next-page",
     "field-menu", "fields-button", "toast", "opportunity-focus", "opportunity-list",
     "hero-revenue", "hero-products", "quality-badge", "top-status", "generated-at",
-    "quality-panel", "kpi-grid", "executive-summary", "brief-side", "limitations",
-    "category-chart", "category-pie", "price-chart", "growth-chart", "download-top",
-    "download-table", "overview", "brief", "structure", "opportunities", "products",
+    "quality-panel", "actionsTitle", "actionsNote", "actionsGrid", "kpi-grid",
+    "executive-summary", "brief-side", "limitations", "category-chart", "category-pie",
+    "price-chart", "growth-chart", "download-top", "download-table", "overview",
+    "actions", "brief", "structure", "opportunities", "products",
   ];
   const elements = new Map(ids.map(id => [id, new FakeElement("div", id)]));
   elements.get("sort-select").value = "opportunity_score:desc";
@@ -134,7 +135,7 @@ function createRuntime(options = {}) {
     input.dataset.field = value;
     return input;
   });
-  const navLinks = ["overview", "brief", "structure", "opportunities", "products"].map(id => {
+  const navLinks = ["overview", "actions", "brief", "structure", "opportunities", "products"].map(id => {
     const link = new FakeElement("a");
     link.setAttribute("href", `#${id}`);
     return link;
@@ -344,4 +345,35 @@ test("derives opportunity rankings from schema v2 products and formats source cu
   assert.match(visibleText(runtime.elements.get("opportunity-focus")), /First/);
   assert.equal(runtime.elements.get("opportunity-list").children.length, 1);
   assert.match(visibleText(runtime.elements.get("product-body")), /€17\.20–€22\.50|17,20\s*€–22,50\s*€/);
+});
+
+
+test("renders Top 3 Today's Actions cards in Chinese and English", () => {
+  const products = [
+    { product_name: "Third", product_id: "3", shop_name: "Shop", category: "Test", price: 30, sales: 3, sales_growth: 5, revenue: 300, commission_rate: 10, opportunity_score: 70 },
+    { product_name: "First", product_id: "1", shop_name: "Shop", category: "Test", price: 10, sales: 10, sales_growth: 25, revenue: 100, commission_rate: 12, opportunity_score: 90 },
+    { product_name: "Second", product_id: "2", shop_name: "Shop", category: "Test", price: 20, sales: 2, sales_growth: 5, revenue: 200, commission_rate: 20, opportunity_score: 80 },
+    { product_name: "Fourth", product_id: "4", shop_name: "Shop", category: "Test", price: 40, sales: 1, sales_growth: -5, revenue: 50, commission_rate: 5, opportunity_score: 60 },
+  ];
+
+  for (const locale of ["zh-CN", "en-US"]) {
+    const runtime = createRuntime({ locale, products });
+    const grid = runtime.elements.get("actionsGrid");
+    assert.equal(grid.children.length, 3, `${locale}: actionsGrid should render exactly 3 cards`);
+    const text = visibleText(grid);
+    assert.match(text, /First/);
+    assert.match(text, /Second/);
+    assert.match(text, /Third/);
+    assert.doesNotMatch(text, /Fourth/);
+
+    if (locale === "zh-CN") {
+      assert.match(runtime.elements.get("actionsTitle").textContent, /今日行动/);
+      assert.match(runtime.elements.get("actionsNote").textContent, /转化率/);
+      assert.match(text, /单位收入/);
+    } else {
+      assert.match(runtime.elements.get("actionsTitle").textContent, /Today's Actions/);
+      assert.match(runtime.elements.get("actionsNote").textContent, /conversion rate/i);
+      assert.match(text, /Unit revenue/);
+    }
+  }
 });

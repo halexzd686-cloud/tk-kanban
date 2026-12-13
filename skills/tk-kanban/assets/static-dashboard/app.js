@@ -16,6 +16,28 @@
       rankingNote: "排名按可用值计算。",
       legacyPartial: "部分字段存在缺失；排名按可用值计算。",
       priceRange: count => `${count} 条价格范围按区间中点参与汇总。`,
+      actionsKicker: "TODAY'S ACTIONS",
+      actionsTitle: "今日行动",
+      actionsNote: "按机会指数排序，并以销量增长与销售额打破平局，从当前样本选出前 3 个可跟进商品。源表未提供转化率字段，因此排序仅使用已验证的代理指标。",
+      actionsEmpty: "当前数据不足以计算今日行动。",
+      actionTag: "今日跟进",
+      metaSeparator: " · ",
+      proxyLabels: {
+        opportunity_score: "机会指数",
+        sales_growth: "销量增长",
+        commission_rate: "佣金比例",
+        unit_revenue: "单位收入",
+        sales: "销量",
+      },
+      actionRationale: {
+        growth: value => `销量环比 ${value}，增长动量明显`,
+        commission: value => `佣金比例 ${value}，回报空间较高`,
+        unitRevenue: value => `单位收入 ${value}，单件贡献较高`,
+        sales: value => `当前销量 ${value} 件`,
+        fallback: "机会指数处于当前样本前列。",
+      },
+      actionRationaleSeparator: "；",
+      conversionNote: "源表未提供转化率字段，本次排序仅使用可用代理指标。",
     },
     "en-US": {
       qualityPrefix: "Data notes: ",
@@ -28,6 +50,28 @@
       rankingNote: "Rankings use available values only.",
       legacyPartial: "Some fields are partially missing; rankings use available values only.",
       priceRange: count => `${count} price ${count === 1 ? "range uses" : "ranges use"} the midpoint for aggregates.`,
+      actionsKicker: "TODAY'S ACTIONS",
+      actionsTitle: "Today's Actions",
+      actionsNote: "Top 3 follow-up products are selected from the current sample by opportunity score, with sales growth and revenue as deterministic tie-breakers. The source table does not include conversion rate, so ranking uses verified proxy signals only.",
+      actionsEmpty: "Not enough data to compute today's actions.",
+      actionTag: "Follow up today",
+      metaSeparator: " · ",
+      proxyLabels: {
+        opportunity_score: "Opportunity",
+        sales_growth: "Growth",
+        commission_rate: "Commission",
+        unit_revenue: "Unit revenue",
+        sales: "Sales",
+      },
+      actionRationale: {
+        growth: value => `Sales growth ${value} shows clear momentum`,
+        commission: value => `Commission rate ${value} offers a favorable return`,
+        unitRevenue: value => `Unit revenue ${value} supports per-unit contribution`,
+        sales: value => `Current sales volume is ${value} units`,
+        fallback: "Opportunity score leads the current sample.",
+      },
+      actionRationaleSeparator: ". ",
+      conversionNote: "Conversion rate is not present in the source table; this ranking uses available proxy signals only.",
     },
   }[locale];
   const market = model.market && typeof model.market === "object" ? model.market : {};
@@ -45,7 +89,8 @@
     sort: document.getElementById("sort-select"), pageSize: document.getElementById("page-size"), resultCount: document.getElementById("result-count"),
     tableSummary: document.getElementById("table-summary"), pageLabel: document.getElementById("page-label"), prev: document.getElementById("prev-page"),
     next: document.getElementById("next-page"), fieldMenu: document.getElementById("field-menu"), fieldsButton: document.getElementById("fields-button"),
-    toast: document.getElementById("toast"), opportunityFocus: document.getElementById("opportunity-focus"), opportunityList: document.getElementById("opportunity-list")
+    toast: document.getElementById("toast"), opportunityFocus: document.getElementById("opportunity-focus"), opportunityList: document.getElementById("opportunity-list"),
+    actionsTitle: document.getElementById("actionsTitle"), actionsNote: document.getElementById("actionsNote"), actionsGrid: document.getElementById("actionsGrid")
   };
 
   const el = (tag, className, content) => {
@@ -132,6 +177,66 @@
       const card = el("article", `metric${item.main ? " main" : ""}`);
       card.append(el("div", "metric-label", item.label), el("div", "metric-value", item.value), el("div", "metric-context", item.context));
       root.append(card);
+    });
+  }
+
+  function selectTodayActions(products) {
+    const numeric = value => (finite(value) ? Number(value) : null);
+    const compare = (a, b) => {
+      for (const key of ["opportunity_score", "sales_growth", "revenue"]) {
+        const left = numeric(a[key]);
+        const right = numeric(b[key]);
+        if (left !== right) {
+          if (left === null) return 1;
+          if (right === null) return -1;
+          return right - left;
+        }
+      }
+      return String(a.product_id || "").localeCompare(String(b.product_id || ""), locale, { numeric: true, sensitivity: "base" })
+        || String(a.product_name || "").localeCompare(String(b.product_name || ""), locale, { numeric: true, sensitivity: "base" });
+    };
+    return products.filter(product => finite(product.opportunity_score)).sort(compare).slice(0, 3);
+  }
+
+  function renderTodayActions() {
+    const picks = selectTodayActions(products);
+    elements.actionsTitle.textContent = copy.actionsTitle;
+    elements.actionsNote.textContent = copy.actionsNote;
+    elements.actionsGrid.replaceChildren();
+    if (!picks.length) {
+      elements.actionsGrid.append(el("div", "empty-state", copy.actionsEmpty));
+      return;
+    }
+    picks.forEach((product, index) => {
+      const unitRevenue = finite(product.sales) && Number(product.sales) > 0 && finite(product.revenue)
+        ? Number(product.revenue) / Number(product.sales)
+        : null;
+      const card = el("article", "action-card");
+      const head = el("div", "action-head");
+      head.append(el("span", "rank-badge", `#${index + 1}`), el("span", "action-tag", copy.actionTag));
+      const name = el("h3", "action-name", text(product.product_name));
+      const meta = el("div", "action-meta", `${text(product.category)}${copy.metaSeparator}${text(product.shop_name)}`);
+      const chips = el("div", "action-chips");
+      const chip = (label, value) => {
+        const node = el("span", "action-chip");
+        node.append(el("span", "action-chip-label", label), el("strong", "", value));
+        return node;
+      };
+      chips.append(chip(copy.proxyLabels.opportunity_score, fmt(product.opportunity_score)));
+      if (finite(product.sales_growth)) chips.append(chip(copy.proxyLabels.sales_growth, pct(product.sales_growth)));
+      if (finite(product.commission_rate)) chips.append(chip(copy.proxyLabels.commission_rate, `${fmt(product.commission_rate)}%`));
+      if (unitRevenue !== null) chips.append(chip(copy.proxyLabels.unit_revenue, money(unitRevenue)));
+      if (finite(product.sales)) chips.append(chip(copy.proxyLabels.sales, fmt(product.sales)));
+      const rationale = el("p", "action-rationale");
+      const parts = [];
+      if (finite(product.sales_growth)) parts.push(copy.actionRationale.growth(pct(product.sales_growth)));
+      if (finite(product.commission_rate)) parts.push(copy.actionRationale.commission(`${fmt(product.commission_rate)}%`));
+      if (unitRevenue !== null) parts.push(copy.actionRationale.unitRevenue(money(unitRevenue)));
+      if (finite(product.sales)) parts.push(copy.actionRationale.sales(fmt(product.sales)));
+      if (!parts.length) parts.push(copy.actionRationale.fallback);
+      rationale.textContent = parts.join(copy.actionRationaleSeparator);
+      card.append(head, name, meta, chips, rationale, el("div", "action-data-note", copy.conversionNote));
+      elements.actionsGrid.append(card);
     });
   }
 
@@ -403,9 +508,9 @@
     [document.getElementById("download-top"), document.getElementById("download-table")].forEach(button => button.addEventListener("click", downloadCsv));
     const navLinks = [...document.querySelectorAll(".nav a")];
     const observer = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) navLinks.forEach(link => link.classList.toggle("active", link.getAttribute("href") === `#${entry.target.id}`)); }), { rootMargin: "-30% 0px -60%", threshold: 0 });
-    ["overview", "brief", "structure", "opportunities", "products"].forEach(id => observer.observe(document.getElementById(id)));
+    ["overview", "actions", "brief", "structure", "opportunities", "products"].forEach(id => observer.observe(document.getElementById(id)));
   }
 
   const priceRows = (model.price_distribution || []).map(row => ({ label: text(row.label), value: Number(row.product_count) || 0, kind: "positive" }));
-  renderHeader(); renderKpis(); renderInsights(); renderBars("category-chart", model.category_summary, "name", "revenue", money); renderPie("category-pie", model.category_summary); renderColumns("price-chart", priceRows); renderColumns("growth-chart", growthDistribution()); renderOpportunity(); setupInteractions(); renderTable();
+  renderHeader(); renderKpis(); renderTodayActions(); renderInsights(); renderBars("category-chart", model.category_summary, "name", "revenue", money); renderPie("category-pie", model.category_summary); renderColumns("price-chart", priceRows); renderColumns("growth-chart", growthDistribution()); renderOpportunity(); setupInteractions(); renderTable();
 })();

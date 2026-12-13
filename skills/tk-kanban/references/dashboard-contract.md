@@ -110,3 +110,39 @@ Do not invent a time-series line chart when the input is only a current snapshot
 Use a muted olive, warm gray, and soft neutral palette. Keep labels visible so
 the meaning does not depend on color alone, and avoid gradients or saturated
 decorative colors.
+
+## Today's Actions panel
+
+The dashboard derives a `Today's Actions` decision panel directly from `products`
+in the browser. The panel is placed after `overview` and before `pulse` and
+exposes three DOM IDs: `actionsTitle`, `actionsNote`, and `actionsGrid`.
+
+- Select the Top 3 products by `opportunity_score` descending.
+- Break ties deterministically with `sales_growth` descending, then `revenue`
+  descending, then `product_id` and `product_name`.
+- Compute unit revenue as `revenue / sales` only when `sales > 0`.
+- Render proxy metric chips (opportunity score, sales growth, commission rate,
+  unit revenue, and sales volume) and concrete action rationales.
+- State clearly that conversion rate is not present in the source table, so the
+  panel never fabricates a missing metric.
+
+All new DOM IDs referenced by `app.js` must also be present in `index.html`,
+`validate_dashboard.py::REQUIRED_DOM_IDS`, and
+`tests/test_dashboard_runtime.mjs::createRuntime`.
+
+## Optional webhook notifier
+
+The one-pass builder can notify a webhook after dashboard validation passes.
+`scripts/notify_webhook.py` uses Python stdlib only and exposes pure builders:
+
+- `build_action_summary(model, limit=3)` returns a deterministic Top-N action
+  summary with unit revenue and a conversion-rate note.
+- `build_webhook_payload(provider, summary, chat_id=None)` formats `feishu`,
+  `wecom`, `telegram`, and `generic` JSON payloads without network access.
+- `send_webhook(url, provider, summary, chat_id=None, timeout=10)` performs the
+  HTTP POST and returns `{"status": "sent" | "failed", ...}`.
+
+CLI flags on `build_dashboard.py` are `--notify-webhook`, `--notify-env`,
+`--notify-provider`, and `--notify-chat-id`. The build always includes a
+`notify` object in its JSON summary (`skipped`, `sent`, or `failed`), and an
+optional notification failure never changes the build exit code.

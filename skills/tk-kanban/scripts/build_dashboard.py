@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import os
 import time
 from pathlib import Path
 from typing import Any
 
 from _shared import emit, fail, read_table, resolve_source, write_json
 from model_builder import build_dashboard_model
+from notify_webhook import build_action_summary, send_webhook
 from pipeline_core import inspect_loaded_table, normalize_loaded_table, write_normalized_csv
 from render_dashboard import load_json, render_dashboard_model
 from validate_dashboard import validate_dashboard_path
@@ -42,6 +44,10 @@ def main() -> None:
     parser.add_argument("--currency", help="Explicit ISO currency code")
     parser.add_argument("--source-locale", help="Explicit source locale used for parsing")
     parser.add_argument("--locale", help="Dashboard display locale (zh-CN default or en-US)")
+    parser.add_argument("--notify-webhook", help="Optional webhook URL to notify after a successful dashboard build")
+    parser.add_argument("--notify-env", help="Optional environment variable name containing the webhook URL")
+    parser.add_argument("--notify-provider", choices=("feishu", "wecom", "telegram", "generic"), default="feishu")
+    parser.add_argument("--notify-chat-id", help="Optional chat id, required by some Telegram bots")
     args = parser.parse_args()
 
     started = time.perf_counter()
@@ -78,6 +84,23 @@ def main() -> None:
     if validation["status"] != "passed":
         fail("Generated dashboard validation failed", 4, validation=validation)
 
+    notify = {"status": "skipped"}
+    webhook_url = args.notify_webhook
+    if not webhook_url and args.notify_env:
+        webhook_url = os.environ.get(args.notify_env)
+        if not webhook_url:
+            notify = {"status": "failed", "error": f"Environment variable {args.notify_env} is not set"}
+    if webhook_url:
+        try:
+            notify = send_webhook(
+                webhook_url,
+                args.notify_provider,
+                build_action_summary(model),
+                chat_id=args.notify_chat_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - optional notifications must never fail the build
+            notify = {"status": "failed", "provider": args.notify_provider, "error": str(exc)}
+
     if args.debug_dir:
         debug = Path(args.debug_dir).expanduser().resolve()
         write_json(debug / "inspection.json", inspection)
@@ -98,6 +121,7 @@ def main() -> None:
         "market": market.to_dict(),
         "insights": "provided" if insights else "optional_skipped",
         "debug_artifacts": bool(args.debug_dir),
+        "notify": notify,
         "elapsed_seconds": round(time.perf_counter() - started, 3),
     })
 

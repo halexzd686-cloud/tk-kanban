@@ -37,6 +37,16 @@ python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --anal
 python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --insights INSIGHTS_JSON
 ```
 
+Optional webhook notification runs only after the generated dashboard passes validation, and never fails the build on its own. Providers are `feishu`, `wecom`, `telegram`, and `generic`:
+
+```text
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --notify-webhook https://example.com/hook --notify-provider feishu
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --notify-env FEISHU_WEBHOOK_URL --notify-provider feishu
+python scripts/build_dashboard.py INPUT --output DASHBOARD_DIR/index.html --notify-webhook https://api.telegram.org/bot.../sendMessage --notify-provider telegram --notify-chat-id 123456
+```
+
+The emitted JSON includes a `notify` object with status `skipped`, `sent`, or `failed`. The notifier uses Python stdlib only (`urllib.request`, `json`); it does not add any runtime dependency.
+
 Use `--country`, `--currency`, or `--source-locale` when automatic market detection is ambiguous. All scripts emit machine-readable JSON to stdout. Treat a nonzero exit code as a failed stage. The older inspect/normalize/metrics/render commands remain available for debugging during the compatibility period, but they are not the default workflow.
 
 ## Agent analysis
@@ -74,6 +84,10 @@ Never call DeepSeek, OpenAI, or another model API from bundled scripts. The exec
 - Do not expose API keys, tokens, credentials, or unrelated local files.
 - Keep the final dashboard offline-capable: no CDN, remote script, package installation, `fetch()` call, or running server.
 - Use UTF-8 for JSON/HTML and UTF-8 with BOM for generated CSV files.
+
+## Today's Actions panel
+
+The rendered dashboard includes a `Today's Actions` panel that derives the Top 3 follow-up products in the browser. It sorts `products` by `opportunity_score`, breaks ties deterministically with `sales_growth` and `revenue`, computes unit revenue as `revenue / sales` when `sales > 0`, and renders proxy metric chips plus concrete rationales. Because the source schema does not include conversion rate, the panel states that conversion rate is absent and uses only verified proxy signals.
 
 ## Output contract
 
